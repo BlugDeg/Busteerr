@@ -58,15 +58,6 @@ class LogEntry(db.Model):
 
     def __repr__(self):
         return f'<Log {self.timestamp} - {self.level}>'
-class PushSubscription(db.Model):
-    """Web-Push-Abo eines Admin-Geräts (Browser/PWA) — für Videothekar-Meldungen."""
-    id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
-    endpoint = db.Column(db.Text, nullable=False)
-    p256dh = db.Column(db.String(255), nullable=False)
-    auth = db.Column(db.String(255), nullable=False)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-
 class VideothekarFall(db.Model):
     """Vom 📼 Videothekar erkannte Verdachtsfälle (hängende/falsch getaggte Downloads)."""
     id = db.Column(db.Integer, primary_key=True)

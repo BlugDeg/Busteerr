@@ -450,7 +450,6 @@ _vt_import_versuche = {}
 
 def videothekar_scan():
     """Der Rundgang des Videothekars durch die Radarr-Warteschlange."""
-    from .push import send_admin_push
     settings = {s.key: s.value for s in Setting.query.all()}
     RADARR_URL = settings.get('radarr_url')
     RADARR_API_KEY = settings.get('radarr_api_key')
@@ -537,7 +536,6 @@ def videothekar_scan():
         else:
             titel = "📼 Videothekar: falsche Hülle!"
             text = f"{rel}\nVerlinkt mit: {falsch}\nVermutlich richtig: {richtig}"
-        send_admin_push(titel, text, url='/videothekar')
         if fall_neu:
             record_event('videothekar.fall', titel.replace('📼 ', ''), text.replace('\n', ' · '),
                          data={'fall_id': fall.id, 'grund': grund, 'release': rel, 'falsch': falsch, 'richtig': richtig})

@@ -132,14 +132,13 @@
             </div>
         </form>
 
-        <!-- 📼 VIDEOTHEKAR: PUSH-BENACHRICHTIGUNGEN (pro Gerät) -->
-        <div class="card mb-4 mt-4" id="push-setup" data-vapid="{{ vapid_public }}">
-            <div class="card-header border-bottom border-secondary bg-transparent fw-bold text-success small">📼 VIDEOTHEKAR — PUSH-BENACHRICHTIGUNGEN</div>
+        <!-- Benachrichtigungen laufen zentral über BoxIT (Videothekar, Rotation, Gesehen-Markierungen) -->
+        <div class="card mb-4 mt-4">
+            <div class="card-header border-bottom border-secondary bg-transparent fw-bold text-success small">BENACHRICHTIGUNGEN</div>
             <div class="card-body">
-                {% if push_via_boxit %}
                 <p class="text-white-50 small mb-3">
-                    Benachrichtigungen laufen zentral über <strong>BoxIT</strong>: Videothekar-Fälle, Rotationen und
-                    Gesehen-Markierungen werden dort gemeldet – busteerr selbst sendet keine Pushes mehr.
+                    Laufen zentral über <strong>BoxIT</strong>: Videothekar-Fälle, Rotationen und Gesehen-Markierungen
+                    werden dort als Push gemeldet. Busteerr selbst sendet keine Benachrichtigungen.
                 </p>
                 <div class="d-flex flex-wrap gap-2">
                     <a href="https://boxit.it-en.ch/services/busteerr" target="_blank" rel="noreferrer" class="btn btn-sm btn-success">
@@ -149,31 +148,8 @@
                         <i class="bi bi-cassette me-1"></i>Zum Videothekar
                     </a>
                 </div>
-                {% else %}
-                <p class="text-white-50 small mb-3">
-                    Meldet falsch getaggte oder hängende Downloads an alle Admins. Push gilt <strong>pro Gerät</strong> —
-                    auf jedem Gerät einmal aktivieren. iPhone: Busteerr als Home-Bildschirm-App öffnen.
-                </p>
-                <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-                    <span class="text-light small">Status:</span>
-                    <span id="push-status" class="badge bg-secondary">prüfe…</span>
-                    <span class="badge bg-dark border border-secondary text-light">{{ geraete }} Gerät(e) insgesamt registriert</span>
-                </div>
-                <div class="d-flex flex-wrap gap-2">
-                    <button id="push-btn" type="button" class="btn btn-sm btn-success" onclick="aktivierePush()">
-                        <i class="bi bi-bell-fill me-1"></i>Push aktivieren
-                    </button>
-                    <button type="button" class="btn btn-sm btn-outline-light" onclick="document.getElementById('push-test-form').submit()">
-                        <i class="bi bi-send me-1"></i>Test-Push
-                    </button>
-                    <a href="{{ url_for('main.videothekar') }}" class="btn btn-sm btn-outline-info ms-auto">
-                        <i class="bi bi-cassette me-1"></i>Zum Videothekar
-                    </a>
-                </div>
-                {% endif %}
             </div>
         </div>
-        <form id="push-test-form" method="POST" action="{{ url_for('main.push_test') }}" class="d-none"></form>
     </div>
 
     <!-- TAB 2: LISTEN VERWALTUNG -->
@@ -438,5 +414,4 @@
         }
     }
 </style>
-<script src="{{ url_for('static', filename='push-setup.js') }}"></script>
 {% endblock %}

@@ -10,4 +10,3 @@ apscheduler
 tmdbv3api
 python-dotenv
 zeroconf
-pywebpush

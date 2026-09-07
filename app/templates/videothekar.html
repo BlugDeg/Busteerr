@@ -4,17 +4,7 @@
 {% block content %}
 <h2>📼 Der Videothekar</h2>
 <p class="text-muted">Prüft alle 30 Minuten hängende Radarr-Downloads: Passende werden automatisch importiert,
-falsch getaggte Releases („falsche Hülle") landen hier — und alle Admins bekommen eine Push-Meldung.</p>
-
-<!-- INFO: Push-Verwaltung ist in den Einstellungen -->
-<div class="d-flex flex-wrap align-items-center gap-2 mb-3 p-2 px-3 rounded"
-     style="background-color: rgba(30,40,30,0.6); border: 1px solid rgba(255,255,255,0.1);">
-    <i class="bi bi-bell text-warning"></i>
-    <span class="small text-light flex-grow-1">Push-Meldungen aktivierst und testest du in den <strong>Einstellungen</strong>.</span>
-    <a href="{{ url_for('main.settings') }}#push-setup" class="btn btn-sm btn-outline-light flex-shrink-0">
-        <i class="bi bi-sliders me-1"></i>Einstellungen
-    </a>
-</div>
+falsch getaggte Releases („falsche Hülle") landen hier — gemeldet wird über BoxIT.</p>
 
 <form method="POST" action="{{ url_for('main.videothekar_scan_jetzt') }}" class="mb-4">
     <button class="btn btn-sm btn-outline-info"><i class="bi bi-arrow-repeat me-1"></i>Jetzt prüfen</button>

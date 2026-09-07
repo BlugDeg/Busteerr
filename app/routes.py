@@ -8,7 +8,7 @@ import threading # <--- HIER WAR DER FEHLENDE IMPORT
 from tmdbv3api import TMDb, Movie
 
 from . import db
-from .models import User, Setting, ActiveMovie, Graylist, Blacklist, LogEntry, Watched, PushSubscription, VideothekarFall
+from .models import User, Setting, ActiveMovie, Graylist, Blacklist, LogEntry, Watched, VideothekarFall
 from .forms import SettingsForm
 from .plex_auth import get_plex_auth_pin, get_plex_auth_url, check_plex_auth_pin, get_plex_user_info, get_plex_servers
 import requests
@@ -453,11 +453,7 @@ def settings():
         if current_user.plex_token:
             form.plex_token.data = current_user.plex_token
 
-    from .push import get_vapid_keys, push_via_boxit
-    _, vapid_public = get_vapid_keys()
-    geraete = PushSubscription.query.count()
-    return render_template('settings.html', form=form, graylist=graylist_items, blacklist=blacklist_items,
-                           logs=log_items, vapid_public=vapid_public, geraete=geraete, push_via_boxit=push_via_boxit())
+    return render_template('settings.html', form=form, graylist=graylist_items, blacklist=blacklist_items, logs=log_items)
 
 @main.route('/users')
 @login_required
@@ -624,7 +620,7 @@ def get_logs():
     return jsonify(log_data)
 
 # ======================================================================
-# 📼 VIDEOTHEKAR — Fälle ansehen, Push verwalten, Zuordnungen korrigieren
+# 📼 VIDEOTHEKAR — Fälle ansehen, Zuordnungen korrigieren
 # ======================================================================
 
 @main.route('/videothekar')
@@ -648,40 +644,6 @@ def videothekar_scan_jetzt():
         logging.error(f"Videothekar-Scan Fehler: {e}")
         flash("Videothekar-Scan fehlgeschlagen — siehe Protokoll.", "danger")
     return redirect(url_for('main.videothekar'))
-
-
-@main.route('/push/subscribe', methods=['POST'])
-@login_required
-@admin_required
-def push_subscribe():
-    data = request.get_json(force=True, silent=True) or {}
-    endpoint = data.get('endpoint')
-    keys = data.get('keys') or {}
-    if not endpoint or not keys.get('p256dh') or not keys.get('auth'):
-        return jsonify({"ok": False, "error": "Unvollständige Subscription"}), 400
-    sub = PushSubscription.query.filter_by(endpoint=endpoint).first()
-    if not sub:
-        sub = PushSubscription(endpoint=endpoint, user_id=current_user.id, p256dh='', auth='')
-        db.session.add(sub)
-    sub.user_id = current_user.id
-    sub.p256dh = keys['p256dh']
-    sub.auth = keys['auth']
-    db.session.commit()
-    logging.info(f"Videothekar: Push-Gerät registriert für '{current_user.username}'.")
-    return jsonify({"ok": True})
-
-
-@main.route('/push/test', methods=['POST'])
-@login_required
-@admin_required
-def push_test():
-    from .push import send_admin_push, push_via_boxit
-    if push_via_boxit():
-        flash("Benachrichtigungen laufen über BoxIT – dort unter Einstellungen → Testnachricht prüfen.", "info")
-        return redirect(request.referrer or url_for('main.settings'))
-    n = send_admin_push("📼 Videothekar Test", "Push funktioniert! So sehen Falsch-Tag-Meldungen aus.")
-    flash(f"Test-Push an {n} Gerät(e) gesendet.", "success" if n else "warning")
-    return redirect(request.referrer or url_for('main.settings'))
 
 
 @main.route('/videothekar/resolve/<int:fall_id>', methods=['POST'])
@@ -761,13 +723,3 @@ def videothekar_resolve(fall_id):
     fall.resolved_at = datetime.utcnow()
     db.session.commit()
     return redirect(url_for('main.videothekar'))
-
-
-@main.route('/sw.js')
-def service_worker():
-    """Service Worker auf Root-Ebene ausliefern (Scope '/'), sonst kann er
-    keine Pushes für die App empfangen."""
-    from flask import send_from_directory
-    resp = send_from_directory(current_app.static_folder, 'sw.js', mimetype='application/javascript')
-    resp.headers['Cache-Control'] = 'no-cache'
-    return resp
