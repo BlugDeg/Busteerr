@@ -1,0 +1,257 @@
+{% extends "base.html" %}
+{% block title %}Blockbuster Woche - Busteerr{% endblock %}
+
+{% block content %}
+<!-- HERO COUNTDOWN (Kompakter & Mobile Responsive) -->
+<div class="hero-container text-center mb-4 mb-md-5 py-3 py-md-4 rounded-4 shadow-lg position-relative overflow-hidden text-white" 
+     style="background: linear-gradient(135deg, #052e16 0%, #064e3b 100%); border: 1px solid rgba(255,255,255,0.05);">
+    
+    <!-- Background Glow Effect -->
+    <div style="position: absolute; top: -50%; right: -50%; width: 100%; height: 200%; background: radial-gradient(circle, rgba(34,197,94,0.15) 0%, transparent 70%);"></div>
+
+    <div class="position-relative d-flex flex-column align-items-center justify-content-center" style="z-index: 1;">
+        
+        <div class="d-flex align-items-center gap-2 mb-2">
+            <h6 class="text-uppercase letter-spacing-2 m-0" style="color: #4ade80; font-size: 0.8rem;">Nächste Rotation</h6>
+        </div>
+
+        <!-- Der Countdown Container -->
+        <div id="countdown" class="d-flex justify-content-center align-items-center gap-2 gap-md-4">
+            <div class="time-box">
+                <span id="days" class="countdown-number text-white">0</span>
+                <span class="countdown-label">Tage</span>
+            </div>
+            <div class="countdown-divider">:</div>
+            <div class="time-box">
+                <span id="hours" class="countdown-number text-white">00</span>
+                <span class="countdown-label">Std</span>
+            </div>
+            <div class="countdown-divider">:</div>
+            <div class="time-box">
+                <span id="minutes" class="countdown-number text-white">00</span>
+                <span class="countdown-label">Min</span>
+            </div>
+            <div class="countdown-divider">:</div>
+            <div class="time-box">
+                <span id="seconds" class="countdown-number text-warning">00</span>
+                <span class="countdown-label">Sek</span>
+            </div>
+        </div>
+        
+        <p class="text-white-50 small mb-0 mt-2" style="font-size: 0.75rem;"><i class="bi bi-info-circle me-1"></i> Sonntag 23:00 Uhr</p>
+    </div>
+</div>
+
+<div class="d-flex justify-content-between align-items-center mb-3 ps-1">
+    <h4 class="fw-bold text-white mb-0 d-flex align-items-center gap-2">
+        <span>🔥</span> Aktuelle Auswahl
+    </h4>
+</div>
+
+<!-- ACTIVE MOVIES (Responsive Grid) -->
+{% if movies %}
+<!-- 
+     row-cols-2: 2 Spalten auf Handy (Standard)
+     row-cols-sm-3: 3 Spalten auf großen Handys/kleinen Tablets
+     row-cols-md-4: 4 Spalten auf Tablets
+     row-cols-lg-5: 5 Spalten auf Desktop
+-->
+<div class="row row-cols-2 row-cols-sm-3 row-cols-md-4 row-cols-lg-5 g-3 g-md-4 mb-5">
+    {% for movie in movies %}
+    <div class="col">
+        <a href="{% if overseerr_url != '#' %}{{ overseerr_url }}/movie/{{ movie.tmdb_id }}{% else %}#{% endif %}" target="_blank" class="text-decoration-none">
+            <div class="movie-card">
+                <div class="poster-wrapper">
+                    <img src="https://image.tmdb.org/t/p/w500{{ movie.poster_path }}" alt="{{ movie.title }}" loading="lazy">
+                    
+                    <div class="status-badge">
+                        {% if movie.status == 'TEMP' %}
+                        <span class="badge bg-danger bg-gradient shadow-sm border border-danger status-text">Woche</span>
+                        {% else %}
+                        <span class="badge bg-success bg-gradient shadow-sm border border-success status-text">Sammlung</span>
+                        {% endif %}
+                    </div>
+                    
+                    <!-- Movie Info (Auf Mobile immer sichtbar via CSS media query) -->
+                    <div class="movie-info">
+                        <h6 class="text-white fw-bold mb-0 text-truncate" style="font-size: 0.9rem;">{{ movie.title }}</h6>
+                        <small class="text-success desktop-only"><i class="bi bi-play-circle-fill me-1"></i> Ansehen</small>
+                    </div>
+                </div>
+            </div>
+        </a>
+    </div>
+    {% endfor %}
+</div>
+{% else %}
+<div class="text-center mt-4 p-4 rounded-4 shadow-lg mb-5" style="background: rgba(0,0,0,0.3); border: 1px dashed rgba(255,255,255,0.1);">
+    <h5 class="fw-bold text-white">Warte auf erste Ziehung...</h5>
+</div>
+{% endif %}
+
+<!-- GRAYLIST (Unten) -->
+<div class="mt-4 pt-4" style="border-top: 1px solid rgba(255,255,255,0.05);">
+    <div class="d-flex align-items-center mb-3 ps-1">
+        <h5 class="fw-bold text-white-50 mb-0 me-3 d-flex align-items-center gap-2">
+            <i class="bi bi-clock-history text-success"></i> Historie
+        </h5>
+        <span class="badge bg-dark border border-secondary text-muted mobile-hide-text">90 Tage Pause</span>
+    </div>
+    {% if graylist_movies %}
+    <!-- 
+         row-cols-3: 3 Spalten auf Handy für kleine Thumbnails
+         row-cols-md-6: 6 Spalten auf Tablet
+         row-cols-lg-8: 8 Spalten auf Desktop
+    -->
+    <div class="row row-cols-3 row-cols-sm-4 row-cols-md-6 row-cols-lg-8 g-2 g-md-3">
+        {% for movie in graylist_movies %}
+        <div class="col">
+            <!-- HIER IST DIE ÄNDERUNG: Der Link um die Karte -->
+            <a href="{% if overseerr_url != '#' %}{{ overseerr_url }}/movie/{{ movie.tmdb_id }}{% else %}#{% endif %}" target="_blank" class="text-decoration-none">
+                <div class="movie-card graylist-card">
+                    <div class="poster-wrapper ratio ratio-2x3 rounded-3 overflow-hidden bg-dark">
+                        {% if movie.poster_path %}
+                            <img src="https://image.tmdb.org/t/p/w300{{ movie.poster_path }}" alt="{{ movie.title }}" loading="lazy">
+                        {% else %}
+                            <div class="d-flex align-items-center justify-content-center h-100 text-center p-1 text-muted"><span class="small" style="font-size: 0.7rem;">{{ movie.title }}</span></div>
+                        {% endif %}
+                        <div class="movie-info p-1 pb-1">
+                            <span class="badge bg-dark border border-secondary" style="font-size: 0.6rem;">{{ movie.rotated_on.strftime('%d.%m.') }}</span>
+                        </div>
+                    </div>
+                </div>
+            </a>
+            <!-- ENDE LINK -->
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+</div>
+
+<!-- SCRIPTS -->
+<script>
+    let lastTargetTime = null;
+    let reloadScheduled = false;
+
+    function updateCountdown() {
+        const now = new Date();
+        const currentDay = now.getDay();
+
+        let target = new Date(now);
+        target.setHours(23, 0, 0, 0);
+
+        if (currentDay !== 0) {
+            // Nicht Sonntag: nächsten Sonntag berechnen
+            target.setDate(target.getDate() + (7 - currentDay));
+        } else if (target <= now) {
+            // Sonntag nach 23:00: nächsten Sonntag nehmen
+            target.setDate(target.getDate() + 7);
+        }
+        // Sonst: Sonntag vor 23:00, target bleibt heute 23:00
+
+        const targetTime = target.getTime();
+
+        // Transition erkennen: Target ist gesprungen (Countdown hat 0 gekreuzt)
+        if (lastTargetTime !== null && targetTime > lastTargetTime && !reloadScheduled) {
+            reloadScheduled = true;
+            setTimeout(() => location.reload(), 5000);
+        }
+        lastTargetTime = targetTime;
+
+        const diff = target - now;
+        if (diff <= 0) { return; }
+
+        const d = Math.floor(diff / (1000 * 60 * 60 * 24));
+        const h = Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+        const m = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
+        const s = Math.floor((diff % (1000 * 60)) / 1000);
+        document.getElementById('days').innerText = d;
+        document.getElementById('hours').innerText = h < 10 ? '0' + h : h;
+        document.getElementById('minutes').innerText = m < 10 ? '0' + m : m;
+        document.getElementById('seconds').innerText = s < 10 ? '0' + s : s;
+    }
+    setInterval(updateCountdown, 1000);
+    updateCountdown();
+</script>
+
+<style>
+    /* RESPONSIVE FONT SIZES (CLAMP) */
+    .countdown-number {
+        /* Schrumpft auf Mobile automatisch, wächst auf Desktop */
+        font-size: clamp(1.8rem, 4vw, 3.5rem); 
+        font-weight: 700;
+        line-height: 1;
+    }
+    
+    .countdown-divider {
+        font-size: clamp(1.5rem, 4vw, 3rem);
+        font-weight: 300;
+        opacity: 0.3;
+        color: white;
+        margin-top: -10px;
+    }
+
+    .countdown-label {
+        display: block;
+        font-size: 0.7rem;
+        text-transform: uppercase;
+        color: rgba(255,255,255,0.5);
+        margin-top: 5px;
+    }
+
+    /* CARD STYLING */
+    .movie-card { 
+        background-color: transparent; 
+        border-radius: 8px;
+        overflow: hidden;
+        box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+        transition: transform 0.2s ease;
+    }
+    
+    .poster-wrapper { position: relative; padding-top: 150%; overflow: hidden; }
+    .poster-wrapper img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; }
+    
+    .status-badge { position: absolute; top: 8px; right: 8px; z-index: 2; }
+    .status-text { font-size: 0.7rem; }
+
+    /* DESKTOP HOVER EFFECTS */
+    @media (min-width: 992px) {
+        .movie-card:hover { transform: translateY(-5px); box-shadow: 0 10px 30px rgba(34, 197, 94, 0.2); }
+        .poster-wrapper img { transition: transform 0.5s ease; }
+        .movie-card:hover .poster-wrapper img { transform: scale(1.05); }
+        
+        .movie-info { 
+            position: absolute; bottom: 0; left: 0; right: 0; 
+            padding: 40px 10px 15px; 
+            background: linear-gradient(to top, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.6) 50%, transparent 100%); 
+            opacity: 0; transform: translateY(10px); transition: all 0.3s ease;
+        }
+        .movie-card:hover .movie-info { opacity: 1; transform: translateY(0); }
+        .desktop-only { display: inline-block; }
+    }
+
+    /* MOBILE OPTIMIZATIONS */
+    @media (max-width: 991px) {
+        .hero-container { border-radius: 12px !important; }
+        
+        /* Auf Mobile: Info immer sichtbar (Gradient Overlay permanent) */
+        .movie-info {
+            position: absolute; bottom: 0; left: 0; right: 0;
+            padding: 30px 8px 8px;
+            background: linear-gradient(to top, rgba(0,0,0,0.9) 0%, transparent 100%);
+            opacity: 1;
+            transform: translateY(0);
+        }
+        .desktop-only { display: none; } /* "Ansehen" Button ausblenden auf Handy um Platz zu sparen */
+        
+        .mobile-hide-text { display: none; } /* "90 Tage Pause" Badge ausblenden auf ganz kleinen Screens falls nötig */
+        
+        /* Anpassung für sehr kleine Badges */
+        .status-badge { top: 5px; right: 5px; }
+        .status-text { font-size: 0.6rem; padding: 0.35em 0.5em; }
+    }
+
+    .graylist-card { opacity: 0.6; filter: grayscale(100%); }
+    .graylist-card:hover { opacity: 1; filter: grayscale(0%); }
+</style>
+{% endblock %}

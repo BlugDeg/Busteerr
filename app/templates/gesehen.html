@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}Bereits gesehen - Busteerr{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-2 gap-2">
+    <h4 class="fw-bold text-white mb-0 d-flex align-items-center flex-wrap gap-2">
+        <i class="bi bi-eye text-warning"></i> Bereits gesehen
+        <span class="badge bg-warning text-dark">{{ total_marks }} Markierungen</span>
+    </h4>
+    <a href="{{ url_for('main.datenbank') }}" class="btn btn-sm btn-outline-light">
+        <i class="bi bi-arrow-left me-1"></i>Zurück
+    </a>
+</div>
+
+{% if total_size %}
+<div class="mb-3">
+    <span class="badge bg-success fs-6" title="Speicherplatz, der frei würde, wenn alle als gesehen markierten Titel entfernt werden">
+        <i class="bi bi-hdd me-1"></i>{{ total_size }} belegt durch gesehene Titel
+    </span>
+</div>
+{% endif %}
+
+<p class="text-white-50 small mb-4">Übersicht aller Titel, die Benutzer als gesehen markiert haben — sortiert nach Anzahl Markierungen.</p>
+
+{% if groups %}
+<div class="row row-cols-1 row-cols-md-2 g-3">
+    {% for g in groups %}
+    <div class="col">
+        <div class="card h-100">
+            <div class="card-body d-flex gap-3 p-3">
+                <a href="{% if overseerr_url != '#' %}{{ overseerr_url }}/{{ g.media_type }}/{{ g.tmdb_id }}{% else %}#{% endif %}"
+                   target="_blank" class="flex-shrink-0">
+                    {% if g.poster %}
+                        <img src="{{ g.poster }}" alt="{{ g.title }}" class="rounded" style="width: 64px; height: 96px; object-fit: cover;">
+                    {% else %}
+                        <div class="rounded bg-dark d-flex align-items-center justify-content-center" style="width: 64px; height: 96px;"><i class="bi bi-image text-muted"></i></div>
+                    {% endif %}
+                </a>
+                <div class="flex-grow-1" style="min-width: 0;">
+                    <div class="d-flex justify-content-between align-items-start gap-2">
+                        <h6 class="text-white fw-bold mb-1 text-truncate" style="min-width: 0;" title="{{ g.title }}">
+                            {{ g.title }}{% if g.year and ('(' ~ g.year ~ ')') not in g.title %} <span class="text-white-50 fw-normal">({{ g.year }})</span>{% endif %}
+                        </h6>
+                        <span class="badge flex-shrink-0 {{ 'bg-success' if g.media_type == 'movie' else 'bg-info text-dark' }}">{{ 'Film' if g.media_type == 'movie' else 'Serie' }}</span>
+                    </div>
+                    <div class="mb-2 d-flex flex-wrap gap-1">
+                        <span class="badge bg-warning text-dark"><i class="bi bi-people-fill me-1"></i>{{ g.users|length }} gesehen</span>
+                        {% if g.size_str %}
+                        <span class="badge bg-dark border border-secondary text-light"><i class="bi bi-hdd me-1"></i>{{ g.size_str }}</span>
+                        {% endif %}
+                    </div>
+                    <div class="d-flex flex-wrap gap-1">
+                        {% for u in g.users %}
+                        <span class="badge bg-dark border border-secondary text-light" title="{{ u.date.strftime('%d.%m.%Y %H:%M') if u.date else '' }}">
+                            <i class="bi bi-person-fill me-1 text-success"></i>{{ u.name }}
+                        </span>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+{% else %}
+<div class="text-center p-5 rounded-4" style="background: rgba(0,0,0,0.3); border: 1px dashed rgba(255,255,255,0.1);">
+    <i class="bi bi-eye-slash text-white-50" style="font-size: 2.5rem;"></i>
+    <h6 class="text-white-50 mt-3 mb-0">Noch keine Markierungen vorhanden.</h6>
+    <p class="text-white-50 small mb-0">Sobald Benutzer Titel als „gesehen" markieren, erscheinen sie hier.</p>
+</div>
+{% endif %}
+{% endblock %}

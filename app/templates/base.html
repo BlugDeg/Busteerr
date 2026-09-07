@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="de" data-bs-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <!-- DIESE ZEILE IST ENTSCHEIDEND FÜR HANDYS: -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    
+    <title>{% block title %}Busteerr{% endblock %}</title>
+    
+    <!-- Favicon -->
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
+
+    <!-- PWA / iOS Web-Push: als Home-Bildschirm-App installierbar -->
+    <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Busteerr">
+    <meta name="theme-color" content="#101810">
+    
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css">
+    
+    <style>
+        :root {
+            /* PREMIUM MIDNIGHT GREEN THEME */
+            --bg-deep: #020402;
+            --bg-gradient: #0f3820;
+            --accent: #22c55e;
+            --glass-bg: rgba(20, 30, 25, 0.85); /* Etwas dunkler für bessere Lesbarkeit */
+            --glass-border: rgba(255, 255, 255, 0.1);
+            --text-main: #f0fdf4;
+        }
+
+        body {
+            background: radial-gradient(circle at top center, var(--bg-gradient) 0%, var(--bg-deep) 80%);
+            min-height: 100vh;
+            color: var(--text-main);
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-attachment: fixed;
+            overflow-x: hidden; /* Verhindert seitliches Scrollen auf Handys */
+        }
+
+        /* Navbar Optimierung */
+        .navbar {
+            background-color: rgba(0, 0, 0, 0.7) !important; /* Dunklerer Hintergrund für Kontrast */
+            backdrop-filter: blur(15px);
+            border-bottom: 1px solid var(--glass-border) !important;
+            position: sticky;
+            top: 0;
+            z-index: 1000;
+            padding-top: 0.5rem;
+            padding-bottom: 0.5rem;
+        }
+
+        .navbar-brand {
+            color: white !important;
+            font-weight: 700;
+            letter-spacing: 1px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 1.25rem;
+        }
+
+        /* Der Hamburger Button (Mobile Menu) sichtbar machen */
+        .navbar-toggler {
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            background-color: rgba(255, 255, 255, 0.05);
+            padding: 0.25rem 0.5rem;
+        }
+        
+        .navbar-toggler:focus {
+            box-shadow: 0 0 0 2px var(--accent);
+        }
+
+        .nav-link {
+            color: #e5e7eb !important; /* Helleres Grau für bessere Lesbarkeit */
+            font-weight: 500;
+            transition: color 0.3s;
+        }
+        
+        .nav-link:hover, .nav-link.active {
+            color: var(--accent) !important;
+        }
+
+        /* Inputs & Cards */
+        .form-control, .form-select {
+            background-color: rgba(0, 0, 0, 0.4);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            color: white;
+            border-radius: 8px;
+        }
+        
+        .form-control:focus, .form-select:focus {
+            background-color: rgba(0, 0, 0, 0.6);
+            border-color: var(--accent);
+            color: white;
+            box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.2);
+        }
+
+        .card {
+            background-color: var(--glass-bg);
+            backdrop-filter: blur(10px);
+            border: 1px solid var(--glass-border);
+            border-radius: 12px;
+        }
+
+        /* Buttons */
+        .btn-primary, .btn-success {
+            background: linear-gradient(135deg, #15803d 0%, #166534 100%);
+            border: none;
+            box-shadow: 0 4px 15px rgba(21, 128, 61, 0.4);
+        }
+        .btn-warning {
+            background: linear-gradient(135deg, #fbbf24 0%, #d97706 100%);
+            color: black;
+            border: none;
+            font-weight: bold;
+        }
+
+        /* MOBILE SPECIFIC CSS */
+        @media (max-width: 991px) {
+            /* Container Padding verringern für mehr Platz */
+            .container {
+                padding-left: 15px;
+                padding-right: 15px;
+            }
+            
+            /* Das ausgeklappte Menü */
+            .navbar-collapse {
+                background-color: #05100a; /* Fester dunkler Hintergrund */
+                padding: 15px;
+                border-radius: 0 0 12px 12px;
+                margin-top: 10px;
+                border: 1px solid var(--glass-border);
+                box-shadow: 0 10px 30px rgba(0,0,0,0.8);
+            }
+            
+            .nav-link {
+                padding: 12px 0; /* Größere Klickfläche */
+                border-bottom: 1px solid rgba(255,255,255,0.05);
+                font-size: 1.1rem;
+            }
+            
+            .nav-item:last-child .nav-link {
+                border-bottom: none;
+            }
+        }
+    </style>
+</head>
+<body>
+<nav class="navbar navbar-expand-lg navbar-dark">
+    <div class="container">
+        <a class="navbar-brand" href="/">
+            <img src="{{ url_for('static', filename='favicon.png') }}" alt="Logo" width="32" height="32" class="d-inline-block align-text-top rounded shadow-sm">
+            Busteerr
+        </a>
+        
+        <!-- Hamburger Button -->
+        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarContent" aria-controls="navbarContent" aria-expanded="false" aria-label="Navigation umschalten">
+            <span class="navbar-toggler-icon"></span>
+        </button>
+
+        <div class="collapse navbar-collapse" id="navbarContent">
+            <ul class="navbar-nav ms-auto">
+                {% if current_user.is_authenticated %}
+                    <li class="nav-item"><a class="nav-link" href="{{ url_for('main.index') }}"><i class="bi bi-film me-2"></i>Blockbuster</a></li>
+                    <li class="nav-item"><a class="nav-link" href="{{ url_for('main.datenbank') }}"><i class="bi bi-collection-play me-2"></i>Mediathek</a></li>
+                    {% if current_user.is_admin %}
+                        <li class="nav-item"><a class="nav-link" href="{{ url_for('main.videothekar') }}"><i class="bi bi-cassette me-2"></i>Videothekar</a></li>
+                        <li class="nav-item"><a class="nav-link" href="{{ url_for('main.user_list') }}"><i class="bi bi-people me-2"></i>Benutzer</a></li>
+                        <li class="nav-item"><a class="nav-link" href="{{ url_for('main.settings') }}"><i class="bi bi-sliders me-2"></i>Einstellungen</a></li>
+                    {% endif %}
+                    <li class="nav-item"><a class="nav-link text-warning" href="{{ url_for('main.logout') }}"><i class="bi bi-box-arrow-right me-2"></i>Logout</a></li>
+                {% else %}
+                    <li class="nav-item"><a class="nav-link" href="{{ url_for('main.login') }}">Login</a></li>
+                {% endif %}
+            </ul>
+        </div>
+    </div>
+</nav>
+
+<div class="container py-3 py-md-4">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+            {% for category, message in messages %}
+                <div class="alert alert-{{ category }} alert-dismissible fade show shadow-lg border-0 mb-4" style="background-color: rgba(30, 40, 30, 0.95); color: white; border-left: 4px solid var(--accent);" role="alert">
+                    {{ message }}
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="alert" aria-label="Close"></button>
+                </div>
+            {% endfor %}
+        {% endif %}
+    {% endwith %}
+    
+    {% block content %}{% endblock %}
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

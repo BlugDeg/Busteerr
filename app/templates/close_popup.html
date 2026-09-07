@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Anmeldung erfolgreich</title>
+</head>
+<body>
+    <p>Anmeldung erfolgreich. Lade Hauptseite neu...</p>
+    <script type="text/javascript">
+        if (window.opener) {
+            window.opener.location.href = "/";
+        }
+        window.close();
+    </script>
+</body>
+</html>

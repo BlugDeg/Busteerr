@@ -1,0 +1,421 @@
+{% extends "base.html" %}
+{% block title %}Mediathek - Busteerr{% endblock %}
+
+{% macro media_grid(items, kind, mtype) %}
+<div class="row row-cols-2 row-cols-sm-3 row-cols-md-4 row-cols-lg-5 g-3 g-md-4" id="grid-{{ kind }}">
+    {% for item in items %}
+    {% set is_mine = me and (me in (item.requesters | map('lower') | list)) %}
+    {% set kann_markieren = is_mine or current_user.is_admin %}
+    {% set is_watched = (mtype, item.tmdb_id) in watched_set %}
+    {% set link = (overseerr_url ~ '/' ~ mtype ~ '/' ~ item.tmdb_id) if overseerr_url != '#' else '#' %}
+    <div class="col db-item"
+         data-mine="{{ '1' if is_mine else '0' }}"
+         data-title="{{ item.title|lower }}"
+         data-requesters="{{ item.requesters|join(' ')|lower }}"
+         data-rating="{{ item.rating or '' }}"
+         data-year="{{ item.year or '' }}"
+         data-added="{{ item.added or '' }}"
+         data-size="{{ item.size or 0 }}">
+        <div class="db-card {% if is_mine %}is-mine{% endif %} {% if kann_markieren %}can-mark{% endif %} {% if is_watched %}is-watched{% endif %}"
+             {% if kann_markieren %}data-tmdb="{{ item.tmdb_id }}" data-mtype="{{ mtype }}"{% endif %}>
+            <div class="poster-wrapper bg-dark">
+                {% if item.poster %}
+                    <img src="{{ item.poster }}" alt="{{ item.title }}" loading="lazy">
+                {% else %}
+                    <div class="no-poster"><i class="bi bi-image"></i><span>{{ item.title }}</span></div>
+                {% endif %}
+
+                {% if kind == 'serien' %}
+                <div class="ep-badge"><span class="badge bg-dark border border-secondary">{{ item.have }}/{{ item.total }}</span></div>
+                {% endif %}
+
+                <div class="watched-check" title="Als gesehen markiert"><i class="bi bi-check-lg"></i></div>
+
+                <div class="db-info">
+                    <h6 class="db-title">{{ item.title }}</h6>
+                    <div class="db-meta">
+                        {% if item.year %}<span class="text-success">{{ item.year }}</span>{% endif %}
+                        {% if item.rating %}<span class="text-warning ms-1">★ {{ '%.1f'|format(item.rating) }}</span>{% endif %}
+                        {% if item.size %}<span class="text-white-50 ms-1">{{ (item.size / 1073741824)|round(1) }} GB</span>{% endif %}
+                        {% if item.requesters %}
+                            <span class="d-block requester"><i class="bi bi-person-fill me-1"></i>{{ item.requesters|join(', ') }}</span>
+                        {% else %}
+                            <span class="d-block text-white-50"><i class="bi bi-dash-circle me-1"></i>keine Anfrage</span>
+                        {% endif %}
+                    </div>
+                </div>
+
+                {% if kann_markieren %}
+                <div class="db-actions">
+                    <button type="button" class="btn btn-sm act-watched {{ 'btn-warning' if is_watched else 'btn-success' }}">
+                        <i class="bi {{ 'bi-arrow-counterclockwise' if is_watched else 'bi-check-circle' }} me-1"></i><span class="lbl">{{ 'Gesehen ✓' if is_watched else 'Als gesehen' }}</span>
+                    </button>
+                    <a href="{{ link }}" target="_blank" class="btn btn-sm btn-outline-light act-overseerr">
+                        <i class="bi bi-box-arrow-up-right me-1"></i>Overseerr
+                    </a>
+                </div>
+                {% if not is_mine %}
+                <a href="{{ link }}" target="_blank" class="stretched-link" aria-label="{{ item.title }} in Overseerr öffnen"></a>
+                {% endif %}
+                {% else %}
+                <div class="db-actions">
+                    <a href="{{ link }}" target="_blank" class="btn btn-sm btn-outline-light act-overseerr">
+                        <i class="bi bi-box-arrow-up-right me-1"></i>Overseerr
+                    </a>
+                </div>
+                <a href="{{ link }}" target="_blank" class="stretched-link" aria-label="{{ item.title }} in Overseerr öffnen"></a>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+{% endmacro %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-2 gap-2">
+    <h4 class="fw-bold text-white mb-0 d-flex align-items-center gap-2">
+        <i class="bi bi-collection-play text-success"></i> Mediathek
+    </h4>
+    <a href="{{ url_for('main.datenbank', refresh=1) }}" class="btn btn-sm btn-outline-success flex-shrink-0" title="Daten neu laden">
+        <i class="bi bi-arrow-clockwise"></i>
+    </a>
+</div>
+
+<!-- Info-Zeile: Speicher + Stand im gleichen Chip-Stil -->
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    {% if storage %}
+    <span class="storage-box" title="Belegung Seagate-Festplatte ({{ storage.free }} frei)">
+        <i class="bi bi-hdd me-1"></i>{{ storage.used }} / {{ storage.total }}<span class="text-muted ms-1">({{ storage.pct }}%)</span>
+    </span>
+    {% endif %}
+    <span class="storage-box" title="Zeitpunkt der letzten Datenaktualisierung">
+        <i class="bi bi-clock-history me-1"></i>{{ generated_at }}
+    </span>
+</div>
+
+<!-- Aktions-Buttons -->
+<div class="d-flex flex-wrap gap-2 mb-3" id="dbActions">
+    <button type="button" id="btnMine" class="btn btn-sm btn-outline-success">
+        <i class="bi bi-person-check me-1"></i>Meine Anfragen
+    </button>
+    {% if current_user.is_admin %}
+    <a href="{{ url_for('main.gesehen') }}" class="btn btn-sm btn-outline-warning">
+        <i class="bi bi-eye me-1"></i>Bereits gesehen
+    </a>
+    {% endif %}
+</div>
+
+<!-- Suchfeld + Sortierung -->
+<div class="d-flex flex-wrap gap-2 mb-3">
+    <div class="input-group flex-grow-1" style="min-width: 200px; width: auto;">
+        <span class="input-group-text bg-dark border-secondary text-success"><i class="bi bi-search"></i></span>
+        <input type="text" id="dbSearch" class="form-control" placeholder="Titel oder Anfragesteller suchen...">
+    </div>
+    <select id="dbSort" class="form-select" style="width: auto; min-width: 200px;" title="Sortierung">
+        <option value="">Titel A–Z</option>
+        <option value="imdb-desc">⭐ IMDb — beste zuerst</option>
+        <option value="imdb-asc">⭐ IMDb — schlechteste zuerst</option>
+        <option value="jahr-desc">📅 Jahr — neueste zuerst</option>
+        <option value="jahr-asc">📅 Jahr — älteste zuerst</option>
+        <option value="added-desc">🕓 Hinzugefügt — zuletzt zuerst</option>
+        <option value="added-asc">🕓 Hinzugefügt — früheste zuerst</option>
+        <option value="size-desc">💾 Grösse — grösste zuerst</option>
+        <option value="size-asc">💾 Grösse — kleinste zuerst</option>
+    </select>
+</div>
+
+<!-- Tabs Filme / Serien -->
+<ul class="nav nav-pills mb-4 gap-2" id="dbTabs" role="tablist">
+    <li class="nav-item" role="presentation">
+        <button class="nav-link active" id="tab-filme" data-bs-toggle="pill" data-bs-target="#pane-filme" type="button" role="tab">
+            <i class="bi bi-film me-1"></i> Filme <span class="badge bg-success ms-1" id="count-filme">{{ movies|length }}</span>
+        </button>
+    </li>
+    <li class="nav-item" role="presentation">
+        <button class="nav-link" id="tab-serien" data-bs-toggle="pill" data-bs-target="#pane-serien" type="button" role="tab">
+            <i class="bi bi-tv me-1"></i> Serien <span class="badge bg-success ms-1" id="count-serien">{{ series|length }}</span>
+        </button>
+    </li>
+</ul>
+
+<div class="tab-content">
+    <div class="tab-pane fade show active" id="pane-filme" role="tabpanel">
+        {% if movies %}
+            {{ media_grid(movies, 'filme', 'movie') }}
+        {% else %}
+            <div class="text-center p-4 rounded-4" style="background: rgba(0,0,0,0.3); border: 1px dashed rgba(255,255,255,0.1);">
+                <h6 class="text-white-50 mb-0">Keine Filme gefunden. Radarr-Verbindung prüfen.</h6>
+            </div>
+        {% endif %}
+    </div>
+    <div class="tab-pane fade" id="pane-serien" role="tabpanel">
+        {% if series %}
+            {{ media_grid(series, 'serien', 'tv') }}
+        {% else %}
+            <div class="text-center p-4 rounded-4" style="background: rgba(0,0,0,0.3); border: 1px dashed rgba(255,255,255,0.1);">
+                <h6 class="text-white-50 mb-0">Keine Serien gefunden. Sonarr-Verbindung prüfen.</h6>
+            </div>
+        {% endif %}
+    </div>
+</div>
+
+<div id="noResults" class="text-center p-4 mt-3 d-none">
+    <h6 class="text-white-50">Keine Treffer für deine Suche.</h6>
+</div>
+
+<style>
+    .db-card { border-radius: 8px; overflow: hidden; box-shadow: 0 4px 10px rgba(0,0,0,0.3); transition: transform 0.2s ease; }
+    .poster-wrapper { position: relative; padding-top: 150%; overflow: hidden; }
+    .poster-wrapper img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; }
+    .no-poster { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: #4b5563; padding: 10px; text-align: center; }
+    .no-poster i { font-size: 2rem; }
+    .no-poster span { font-size: 0.75rem; color: #9ca3af; }
+    .ep-badge { position: absolute; top: 8px; right: 8px; z-index: 2; font-size: 0.7rem; }
+
+    .db-info { position: absolute; bottom: 0; left: 0; right: 0; padding: 28px 8px 8px;
+               background: linear-gradient(to top, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.65) 55%, transparent 100%); }
+    .db-title { color: #fff; font-weight: 700; font-size: 0.85rem; margin: 0 0 2px; line-height: 1.15;
+                display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .db-meta { font-size: 0.7rem; line-height: 1.25; }
+    .requester { color: #fbbf24; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    @media (min-width: 992px) {
+        .db-card:hover { transform: translateY(-5px); box-shadow: 0 10px 30px rgba(34,197,94,0.2); }
+        .poster-wrapper img { transition: transform 0.5s ease; }
+        .db-card:hover .poster-wrapper img { transform: scale(1.05); }
+    }
+    .nav-pills .nav-link { color: #e5e7eb; background: rgba(0,0,0,0.3); border: 1px solid var(--glass-border); }
+    .nav-pills .nav-link.active { background: linear-gradient(135deg,#15803d,#166534); color:#fff; }
+
+    /* Eigene Anfragen: Markierung + Aktions-Overlay */
+    .db-card.is-mine { outline: 2px solid rgba(34,197,94,0.55); outline-offset: -2px; }
+
+    .db-actions {
+        position: absolute; inset: 0; z-index: 4;
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        gap: 10px; padding: 12px;
+        background: rgba(0,0,0,0.8);
+        opacity: 0; pointer-events: none; transition: opacity 0.2s ease;
+    }
+    .db-actions .btn { width: 92%; font-size: 0.78rem; font-weight: 600; }
+    .db-card.can-mark:hover .db-actions,
+    .db-card.show-actions .db-actions { opacity: 1; pointer-events: auto; }
+
+    /* Gesehen-Status */
+    .watched-check {
+        position: absolute; top: 8px; left: 8px; z-index: 3;
+        display: none; width: 26px; height: 26px; border-radius: 50%;
+        background: #16a34a; color: #fff; align-items: center; justify-content: center;
+        box-shadow: 0 2px 6px rgba(0,0,0,0.5);
+    }
+    .db-card.is-watched .watched-check { display: flex; }
+    .db-card.is-watched .poster-wrapper img { filter: grayscale(45%) brightness(0.78); }
+
+    /* Graues Speicher-Kästchen */
+    .storage-box {
+        display: inline-flex; align-items: center;
+        background: rgba(255,255,255,0.06);
+        border: 1px solid rgba(255,255,255,0.12);
+        color: #cbd5e1;
+        border-radius: 6px;
+        padding: 0.25rem 0.6rem;
+        font-size: 0.78rem; font-weight: 500; white-space: nowrap;
+    }
+    .storage-box .bi-hdd { color: var(--accent); }
+
+    /* --- MOBILE-OPTIMIERUNG --- */
+    @media (max-width: 575px) {
+        /* Engere Abstände auf dem Handy = mehr Platz für die Poster (2 Spalten) */
+        #pane-filme > .row, #pane-serien > .row { --bs-gutter-x: 0.5rem; --bs-gutter-y: 0.5rem; }
+        .db-title { font-size: 0.72rem; -webkit-line-clamp: 1; }
+        .db-meta { font-size: 0.62rem; }
+        .db-info { padding: 20px 6px 6px; }
+        .requester { font-size: 0.6rem; }
+        .ep-badge .badge { font-size: 0.6rem; }
+        /* Tabs + Buttons leichter antippbar, volle Breite */
+        #dbTabs { flex-wrap: nowrap; }
+        #dbTabs .nav-link { flex: 1 1 0; text-align: center; padding: 0.5rem 0.25rem; font-size: 0.85rem; }
+        .db-actions .btn { width: 96%; font-size: 0.72rem; padding: 0.3rem; }
+        .storage-box { font-size: 0.72rem; padding: 0.2rem 0.45rem; }
+        .badge { font-size: 0.7rem; }
+        /* Kopfbereich: Buttons und Sortierung in voller Breite, gleichmässig */
+        #dbActions .btn { flex: 1 1 0; white-space: nowrap; }
+        #dbSort { flex: 1 1 100%; }
+    }
+</style>
+
+<script>
+(function () {
+    const search = document.getElementById('dbSearch');
+    const noResults = document.getElementById('noResults');
+
+    const panes = {
+        filme:  { pane: document.getElementById('pane-filme'),  badge: document.getElementById('count-filme') },
+        serien: { pane: document.getElementById('pane-serien'), badge: document.getElementById('count-serien') }
+    };
+
+    // Ursprüngliche Gesamtzahl merken (für leere Suche)
+    Object.values(panes).forEach(function (p) {
+        if (p.badge) p.badge.dataset.total = p.badge.textContent.trim();
+    });
+
+    let mineOnly = false;
+    const btnMine = document.getElementById('btnMine');
+
+    function filterPane(p, q) {
+        if (!p.pane) return 0;
+        let visible = 0;
+        p.pane.querySelectorAll('.db-item').forEach(function (el) {
+            const hay = (el.dataset.title || '') + ' ' + (el.dataset.requesters || '');
+            const matchText = !q || hay.indexOf(q) !== -1;
+            const matchMine = !mineOnly || el.dataset.mine === '1';
+            const show = matchText && matchMine;
+            el.style.display = show ? '' : 'none';
+            if (show) visible++;
+        });
+        // Badge: Trefferzahl bei aktivem Filter, sonst Gesamtzahl
+        if (p.badge) p.badge.textContent = (q || mineOnly) ? visible : (p.badge.dataset.total || visible);
+        return visible;
+    }
+
+    if (btnMine) {
+        btnMine.addEventListener('click', function () {
+            mineOnly = !mineOnly;
+            btnMine.classList.toggle('btn-success', mineOnly);
+            btnMine.classList.toggle('btn-outline-success', !mineOnly);
+            applyFilter();
+        });
+    }
+
+    function applyFilter() {
+        const q = search.value.trim().toLowerCase();
+        // Beide Tabs filtern, damit beide Badges live mitzählen
+        const total = filterPane(panes.filme, q) + filterPane(panes.serien, q);
+        // "Keine Treffer" nur anzeigen, wenn der aktive Tab leer ist
+        const active = document.querySelector('.tab-pane.active');
+        const activeVisible = active ? active.querySelectorAll('.db-item:not([style*="display: none"])').length : total;
+        noResults.classList.toggle('d-none', activeVisible !== 0);
+    }
+
+    search.addEventListener('input', applyFilter);
+    document.querySelectorAll('#dbTabs button').forEach(function (btn) {
+        btn.addEventListener('shown.bs.tab', applyFilter);
+    });
+
+    // --- Sortierung (clientseitig, Auswahl bleibt via localStorage erhalten) ---
+    const sortSel = document.getElementById('dbSort');
+
+    function sortWert(el, key) {
+        let x;
+        if (key === 'imdb') x = parseFloat(el.dataset.rating);
+        else if (key === 'jahr') x = parseInt(el.dataset.year, 10);
+        else if (key === 'added') x = Date.parse(el.dataset.added || '');
+        else x = parseFloat(el.dataset.size);
+        return isNaN(x) ? null : x;
+    }
+
+    function sortGrids() {
+        const v = sortSel.value;
+        const parts = v.split('-');
+        const key = parts[0], dir = parts[1] === 'asc' ? 1 : -1;
+        ['grid-filme', 'grid-serien'].forEach(function (gridId) {
+            const grid = document.getElementById(gridId);
+            if (!grid) return;
+            const items = Array.from(grid.querySelectorAll('.db-item'));
+            items.sort(function (a, b) {
+                if (!v) return (a.dataset.title || '').localeCompare(b.dataset.title || '', 'de');
+                const av = sortWert(a, key), bv = sortWert(b, key);
+                if (av === null && bv === null) return 0;
+                if (av === null) return 1;   // fehlende Werte immer ans Ende
+                if (bv === null) return -1;
+                return (av - bv) * dir;
+            });
+            items.forEach(function (el) { grid.appendChild(el); });
+        });
+        try { localStorage.setItem('dbSort', v); } catch (e) {}
+    }
+
+    sortSel.addEventListener('change', sortGrids);
+    try {
+        const saved = localStorage.getItem('dbSort');
+        if (saved && sortSel.querySelector('option[value="' + saved + '"]')) {
+            sortSel.value = saved;
+            if (saved) sortGrids();
+        }
+    } catch (e) {}
+
+    // --- Eigene Karten: Tippen (Mobile) zeigt Buttons, "Als gesehen" speichert ---
+    function setWatchedUI(card, watched) {
+        card.classList.toggle('is-watched', watched);
+        const btn = card.querySelector('.act-watched');
+        if (!btn) return;
+        btn.classList.toggle('btn-success', !watched);
+        btn.classList.toggle('btn-warning', watched);
+        btn.querySelector('.lbl').textContent = watched ? 'Gesehen ✓' : 'Als gesehen';
+        const icon = btn.querySelector('i');
+        icon.className = 'bi me-1 ' + (watched ? 'bi-arrow-counterclockwise' : 'bi-check-circle');
+    }
+
+    // Touch-Gerät? Dann öffnet der erste Tipp IMMER nur das Overlay (nie direkt Overseerr).
+    const istTouch = window.matchMedia('(hover: none)').matches;
+
+    document.addEventListener('click', function (e) {
+        const card = e.target.closest('.db-card');
+        const offene = Array.from(document.querySelectorAll('.db-card.show-actions'));
+
+        // Tipp ausserhalb jeder Karte: offene Overlays schliessen, sonst nichts
+        if (!card) {
+            offene.forEach(function (c) { c.classList.remove('show-actions'); });
+            return;
+        }
+
+        // Overseerr-Button im Overlay: durchlassen, Overlay danach schliessen
+        if (e.target.closest('.act-overseerr')) {
+            card.classList.remove('show-actions');
+            return;
+        }
+
+        // "Als gesehen" togglen (gibt es nur auf eigenen Karten)
+        const watchedBtn = e.target.closest('.act-watched');
+        if (watchedBtn) {
+            e.preventDefault();
+            watchedBtn.disabled = true;
+            fetch('{{ url_for("main.toggle_watched") }}', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ tmdb_id: card.dataset.tmdb, media_type: card.dataset.mtype })
+            })
+            .then(function (r) { return r.json(); })
+            .then(function (d) { if (typeof d.watched === 'boolean') setWatchedUI(card, d.watched); })
+            .catch(function () {})
+            .finally(function () { watchedBtn.disabled = false; });
+            return;
+        }
+
+        // Ist woanders noch ein Overlay offen? Erst schliessen — und diesen
+        // Tipp NICHT als Klick/Navigation werten (verhindert Overseerr-Sprünge).
+        let andereWarenOffen = false;
+        offene.forEach(function (c) {
+            if (c !== card) { c.classList.remove('show-actions'); andereWarenOffen = true; }
+        });
+        if (andereWarenOffen) { e.preventDefault(); return; }
+
+        if (istTouch) {
+            if (!card.classList.contains('show-actions')) {
+                e.preventDefault();                    // erster Tipp: Overlay statt Link
+                card.classList.add('show-actions');
+            } else if (!e.target.closest('.db-actions')) {
+                e.preventDefault();                    // zweiter Tipp auf die Karte: schliessen
+                card.classList.remove('show-actions');
+            }
+        } else if (card.classList.contains('can-mark')) {
+            // Desktop: markierbare Karten (eigene bzw. alle für Admins) per Klick togglen
+            if (card.classList.contains('is-mine') || !e.target.closest('.stretched-link')) {
+                card.classList.toggle('show-actions');
+            }
+        }
+    });
+})();
+</script>
+{% endblock %}

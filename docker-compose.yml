@@ -1,0 +1,15 @@
+version: '3.8'
+services:
+  busteerr:
+    build:
+      context: /opt/busteerr
+      dockerfile: Dockerfile
+    image: busteerr:latest
+    container_name: busteerr
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - /media/pi/Seagate/busteerr_config:/config
+    environment:
+      - SECRET_KEY=${SECRET_KEY}
+      - TZ=Europe/Zurich

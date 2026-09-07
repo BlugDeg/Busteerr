@@ -1,0 +1,138 @@
+# --- Datei: __init__.py ---
+
+from flask import Flask
+from flask_sqlalchemy import SQLAlchemy
+from flask_login import LoginManager
+from flask_migrate import Migrate
+from apscheduler.schedulers.background import BackgroundScheduler
+import os
+from datetime import datetime, timedelta
+import logging
+from logging import Handler
+
+scheduler = BackgroundScheduler(daemon=True)
+
+# Logging Grundkonfiguration
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+
+db = SQLAlchemy()
+migrate = Migrate()
+login_manager = LoginManager()
+login_manager.login_view = 'main.login'
+login_manager.login_message = "Bitte melde dich an, um diese Seite zu sehen."
+login_manager.login_message_category = "warning"
+login_manager.session_protection = "basic"
+
+# --- EIGENER LOG HANDLER FÜR DIE DATENBANK ---
+class SQLAlchemyHandler(Handler):
+    """Schreibt Logs direkt in die SQLite Datenbank"""
+    def emit(self, record):
+        from .models import LogEntry
+        # Wir brauchen einen App-Kontext, um in die DB zu schreiben
+        # Da der Logger global ist, müssen wir sicherstellen, dass wir nicht abstürzen
+        try:
+            # Nur schreiben, wenn wir im Flask-Kontext sind
+            # (Verhindert Fehler beim Starten)
+            log_entry = LogEntry(
+                level=record.levelname,
+                message=self.format(record)
+            )
+            # Wir nutzen eine separate Session oder die aktuelle, 
+            # aber hier greifen wir direkt auf das db-Objekt zu.
+            # Um "Working outside of application context" zu vermeiden:
+            if db.session:
+                db.session.add(log_entry)
+                db.session.commit()
+                
+                # Aufräumen: Behalte nur die letzten 500 Einträge, damit DB klein bleibt
+                # (Einfacher Check: Wenn ID > 500, lösche alte)
+                # Das machen wir hier nicht bei jedem Schreibvorgang wegen Performance,
+                # sondern vertrauen auf manuelle Bereinigung oder Rotation.
+        except Exception:
+            pass # Wenn Logging fehlschlägt, darf die App nicht crashen
+
+def create_app():
+    app = Flask(__name__)
+    
+    config_dir = '/config'
+    if not os.path.exists(config_dir):
+        os.makedirs(config_dir)
+    
+    app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'SuperSichererGeheimSchluessel123456789')
+    
+    db_path = f'sqlite:///{os.path.join(config_dir, "busteerr.db")}'
+    app.config['SQLALCHEMY_DATABASE_URI'] = db_path
+    app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+    
+    app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(days=30)
+    app.config['SESSION_COOKIE_SECURE'] = False 
+    app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+
+    db.init_app(app)
+    migrate.init_app(app, db)
+    login_manager.init_app(app)
+
+    from .models import User
+    @login_manager.user_loader
+    def load_user(user_id):
+        return User.query.get(int(user_id))
+
+    from .routes import main as main_blueprint
+    app.register_blueprint(main_blueprint)
+
+    # Datenbank erstellen
+    with app.app_context():
+        db.create_all()
+        
+        # --- LOGGER AKTIVIEREN ---
+        # Wir fügen unseren Handler zur App hinzu
+        db_handler = SQLAlchemyHandler()
+        db_handler.setLevel(logging.INFO)
+        # Formatierung: Nur die Nachricht, da Timestamp extra gespeichert wird
+        db_handler.setFormatter(logging.Formatter('%(message)s'))
+        app.logger.addHandler(db_handler)
+        # Auch den Root-Logger patchen, damit Logs aus logic.py ankommen
+        logging.getLogger().addHandler(db_handler)
+        
+        app.logger.info("System gestartet. Protokollierung in Datenbank aktiv.")
+
+    # --- SCHEDULER: Automatische Rotation jeden Sonntag 23:00 ---
+    if not scheduler.running:
+        def scheduled_rotation():
+            with app.app_context():
+                from .logic import rotate_movies
+                logging.info("⏰ AUTOMATISCHE ROTATION gestartet (Sonntag 23:00)")
+                rotate_movies()
+
+        scheduler.add_job(
+            func=scheduled_rotation,
+            trigger='cron',
+            day_of_week='sun',
+            hour=23,
+            minute=0,
+            timezone='Europe/Zurich',
+            id='weekly_rotation',
+            replace_existing=True
+        )
+        # --- 📼 VIDEOTHEKAR: prüft alle 30 Min hängende Radarr-Imports ---
+        def scheduled_videothekar():
+            with app.app_context():
+                from .logic import videothekar_scan
+                try:
+                    videothekar_scan()
+                except Exception as e:
+                    logging.error(f"Videothekar-Scan Fehler: {e}")
+
+        scheduler.add_job(
+            func=scheduled_videothekar,
+            trigger='interval',
+            minutes=30,
+            next_run_time=datetime.now() + timedelta(minutes=2),
+            id='videothekar',
+            replace_existing=True
+        )
+
+        scheduler.start()
+        app.logger.info("Scheduler aktiv: Rotation So 23:00, Videothekar alle 30 Min (Europe/Zurich)")
+
+    return app

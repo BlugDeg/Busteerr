@@ -1,0 +1,13 @@
+Flask
+Flask-SQLAlchemy
+Flask-Login
+Flask-Migrate
+Flask-WTF
+gunicorn
+plexapi
+requests
+apscheduler
+tmdbv3api
+python-dotenv
+zeroconf
+pywebpush
