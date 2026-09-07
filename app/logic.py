@@ -12,6 +12,7 @@ from plexapi.server import PlexServer
 from flask import current_app
 from .models import Setting, ActiveMovie, Graylist, Blacklist, LogEntry, VideothekarFall
 from . import db
+from .events import record_event
 
 # ... (radarr_api_call BLEIBT UNVERÄNDERT) ...
 def radarr_api_call(method, endpoint, api_key, url_base, params=None, json_data=None):
@@ -154,6 +155,7 @@ def cleanup_temp_movie(movie, api_key, url_base, blockbuster_path):
 def rotate_movies():
     app = current_app._get_current_object()
     logging.info("--- 🔄 START: BLOCKBUSTER ROTATION ---")
+    record_event('rotation.start', 'Blockbuster-Rotation gestartet')
 
     # 1. EINSTELLUNGEN
     settings = {s.key: s.value for s in Setting.query.all()}
@@ -165,6 +167,7 @@ def rotate_movies():
 
     if not all([RADARR_URL, RADARR_API_KEY, TMDB_API_KEY, BLOCKBUSTER_PATH]):
         logging.error("ABBRUCH: Einstellungen fehlen.")
+        record_event('rotation.error', 'Rotation abgebrochen: Einstellungen fehlen')
         return
 
     tmdb = TMDb()
@@ -343,6 +346,8 @@ def rotate_movies():
 
     db.session.commit()
     logging.info(f"--- ✅ ROTATION ERFOLGREICH: {count_added} Filme aktiv. ---")
+    record_event('rotation.done', f'Rotation abgeschlossen: {count_added} neue Filme',
+                 data={'added': count_added, 'movies': [{'title': m.title, 'status': m.status, 'tmdb_id': m.tmdb_id, 'poster_path': m.poster_path} for m in ActiveMovie.query.all()]})
     
     logging.info("Warte 15s auf Sync...")
     time.sleep(15)
@@ -509,6 +514,7 @@ def videothekar_scan():
         else:
             fall = VideothekarFall(download_id=did, release_title=rel)
             db.session.add(fall)
+        fall_neu = fall_alt is None
         fall.grund = grund
         fall.radarr_movie_id = movie['id'] if movie else None
         fall.radarr_movie_title = f"{movie['title']} ({movie.get('year')})" if movie else None
@@ -532,4 +538,7 @@ def videothekar_scan():
             titel = "📼 Videothekar: falsche Hülle!"
             text = f"{rel}\nVerlinkt mit: {falsch}\nVermutlich richtig: {richtig}"
         send_admin_push(titel, text, url='/videothekar')
+        if fall_neu:
+            record_event('videothekar.fall', titel.replace('📼 ', ''), text.replace('\n', ' · '),
+                         data={'fall_id': fall.id, 'grund': grund, 'release': rel, 'falsch': falsch, 'richtig': richtig})
         logging.warning(f"📼 Videothekar-Fall ({grund}): '{rel}' | verlinkt: {falsch} | Vermutung: {richtig}")

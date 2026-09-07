@@ -79,6 +79,9 @@ def create_app():
 
     from .routes import main as main_blueprint
     app.register_blueprint(main_blueprint)
+    # Token-API für BoxIT (Ereignisse, Protokoll, Status, Aktionen) – siehe api.py
+    from .api import api as api_blueprint
+    app.register_blueprint(api_blueprint)
 
     # Datenbank erstellen
     with app.app_context():

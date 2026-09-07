@@ -13,6 +13,7 @@ from .forms import SettingsForm
 from .plex_auth import get_plex_auth_pin, get_plex_auth_url, check_plex_auth_pin, get_plex_user_info, get_plex_servers
 import requests
 from .logic import rotate_movies
+from .events import record_event
 
 main = Blueprint('main', __name__)
 
@@ -362,13 +363,26 @@ def toggle_watched():
 
     row = Watched.query.filter_by(user_id=current_user.id,
                                   media_type=media_type, tmdb_id=tmdb_id).first()
+    titel, poster = _titel_aus_cache(media_type, tmdb_id)
+    daten = {'media_type': media_type, 'tmdb_id': tmdb_id, 'title': titel, 'poster': poster}
     if row:
         db.session.delete(row)
         db.session.commit()
+        record_event('unwatched', f"{current_user.username} hat «{titel}» wieder als ungesehen markiert", user=current_user.username, data=daten)
         return jsonify({"watched": False})
     db.session.add(Watched(user_id=current_user.id, media_type=media_type, tmdb_id=tmdb_id))
     db.session.commit()
+    record_event('watched', f"{current_user.username} hat «{titel}» als gesehen markiert", user=current_user.username, data=daten)
     return jsonify({"watched": True})
+
+
+def _titel_aus_cache(media_type, tmdb_id):
+    """Titel und Poster aus der Mediathek (10-Min-Cache); ohne Treffer nur die TMDB-Nummer."""
+    lib = _library_cache.get('data') or {}
+    for it in (lib.get('movies' if media_type == 'movie' else 'series') or []):
+        if it.get('tmdb_id') == tmdb_id:
+            return it.get('title') or f"TMDB #{tmdb_id}", it.get('poster')
+    return f"TMDB #{tmdb_id}", None
 
 
 @main.route('/spin')
