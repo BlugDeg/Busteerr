@@ -18,6 +18,13 @@ from . import db
 VAPID_SUBJECT = "mailto:ddyhearts@gmail.com"
 
 
+def push_via_boxit():
+    """True, wenn BoxIT die Push-Zentrale ist (Setting push_via_boxit = 1). Dann versendet
+    busteerr selbst keine Web-Pushes mehr – BoxIT holt die Ereignisse über /api/v1 und meldet sie."""
+    s = Setting.query.filter_by(key='push_via_boxit').first()
+    return bool(s and s.value in ('1', 'true', 'ja'))
+
+
 def _get_setting(key):
     s = Setting.query.get(key)
     return s.value if s else None
@@ -56,6 +63,8 @@ def get_vapid_keys():
 def send_admin_push(title, body, url='/videothekar'):
     """Schickt eine Push an alle Geräte aller Admins. Tote Abos werden entfernt.
     Gibt die Anzahl erfolgreich versendeter Pushes zurück."""
+    if push_via_boxit():
+        return 0  # Ereignis liegt in api_event, BoxIT übernimmt die Benachrichtigung
     priv, _ = get_vapid_keys()
     admin_ids = [u.id for u in User.query.filter_by(is_admin=True).all()]
     subs = PushSubscription.query.filter(PushSubscription.user_id.in_(admin_ids)).all()

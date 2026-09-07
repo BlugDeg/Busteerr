@@ -453,11 +453,11 @@ def settings():
         if current_user.plex_token:
             form.plex_token.data = current_user.plex_token
 
-    from .push import get_vapid_keys
+    from .push import get_vapid_keys, push_via_boxit
     _, vapid_public = get_vapid_keys()
     geraete = PushSubscription.query.count()
     return render_template('settings.html', form=form, graylist=graylist_items, blacklist=blacklist_items,
-                           logs=log_items, vapid_public=vapid_public, geraete=geraete)
+                           logs=log_items, vapid_public=vapid_public, geraete=geraete, push_via_boxit=push_via_boxit())
 
 @main.route('/users')
 @login_required
@@ -675,7 +675,10 @@ def push_subscribe():
 @login_required
 @admin_required
 def push_test():
-    from .push import send_admin_push
+    from .push import send_admin_push, push_via_boxit
+    if push_via_boxit():
+        flash("Benachrichtigungen laufen über BoxIT – dort unter Einstellungen → Testnachricht prüfen.", "info")
+        return redirect(request.referrer or url_for('main.settings'))
     n = send_admin_push("📼 Videothekar Test", "Push funktioniert! So sehen Falsch-Tag-Meldungen aus.")
     flash(f"Test-Push an {n} Gerät(e) gesendet.", "success" if n else "warning")
     return redirect(request.referrer or url_for('main.settings'))

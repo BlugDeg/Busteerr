@@ -136,6 +136,20 @@
         <div class="card mb-4 mt-4" id="push-setup" data-vapid="{{ vapid_public }}">
             <div class="card-header border-bottom border-secondary bg-transparent fw-bold text-success small">📼 VIDEOTHEKAR — PUSH-BENACHRICHTIGUNGEN</div>
             <div class="card-body">
+                {% if push_via_boxit %}
+                <p class="text-white-50 small mb-3">
+                    Benachrichtigungen laufen zentral über <strong>BoxIT</strong>: Videothekar-Fälle, Rotationen und
+                    Gesehen-Markierungen werden dort gemeldet – busteerr selbst sendet keine Pushes mehr.
+                </p>
+                <div class="d-flex flex-wrap gap-2">
+                    <a href="https://boxit.it-en.ch/services/busteerr" target="_blank" rel="noreferrer" class="btn btn-sm btn-success">
+                        <i class="bi bi-box-arrow-up-right me-1"></i>BoxIT öffnen
+                    </a>
+                    <a href="{{ url_for('main.videothekar') }}" class="btn btn-sm btn-outline-info ms-auto">
+                        <i class="bi bi-cassette me-1"></i>Zum Videothekar
+                    </a>
+                </div>
+                {% else %}
                 <p class="text-white-50 small mb-3">
                     Meldet falsch getaggte oder hängende Downloads an alle Admins. Push gilt <strong>pro Gerät</strong> —
                     auf jedem Gerät einmal aktivieren. iPhone: Busteerr als Home-Bildschirm-App öffnen.
@@ -156,6 +170,7 @@
                         <i class="bi bi-cassette me-1"></i>Zum Videothekar
                     </a>
                 </div>
+                {% endif %}
             </div>
         </div>
         <form id="push-test-form" method="POST" action="{{ url_for('main.push_test') }}" class="d-none"></form>
