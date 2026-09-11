@@ -11,4 +11,5 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY app/ ./app/
 COPY run.py .
 
-CMD ["gunicorn", "--bind", "0.0.0.0:5000", "--timeout", "120", "run:app"]
+# Ein Prozess (der Scheduler darf nur einmal laufen), aber mehrere Threads: ein langsamer Aufruf blockiert nicht mehr alle anderen
+CMD ["gunicorn", "--bind", "0.0.0.0:5000", "--timeout", "120", "--workers", "1", "--threads", "4", "run:app"]
