@@ -22,7 +22,7 @@ _library_cache = {"data": None, "ts": 0}
 _LIBRARY_TTL = 600  # Sekunden
 
 
-def _arr_get(url_base, api_key, endpoint, timeout=40):
+def _arr_get(url_base, api_key, endpoint, timeout=15):
     """GET gegen Radarr/Sonarr v3-API. Gibt JSON oder None."""
     if not url_base or not api_key:
         return None
@@ -81,7 +81,7 @@ def _fetch_seerr_requesters(overseerr_url, api_key):
             r = requests.get(f"{base}/api/v1/request",
                              headers=headers,
                              params={"take": take, "skip": skip, "sort": "added"},
-                             timeout=30)
+                             timeout=15)
             r.raise_for_status()
             payload = r.json()
         except (requests.RequestException, ValueError) as e:

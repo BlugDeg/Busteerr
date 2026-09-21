@@ -83,6 +83,47 @@ def create_app():
     from .api import api as api_blueprint
     app.register_blueprint(api_blueprint)
 
+    # --- Anfrage-Wächter (seit 21.09.2026) ---
+    # BoxIT sah am 20./21.09.2026 dreimal 3-4 Minuten keine Antwort von busteerr, ohne dass im Protokoll etwas
+    # stand: Der Container lief, nur alle Gunicorn-Threads waren belegt. Damit das nächste Mal nachvollziehbar
+    # ist, welche Anfrage hängt, merkt sich jeder Thread seine laufende Anfrage; ein Hintergrund-Thread meldet
+    # Anfragen, die länger als 30 s laufen, und beim Abschluss wird alles über 10 s protokolliert.
+    import threading
+    import time as _zeit
+    from flask import request as _anfrage
+    laufend = {}
+    sperre = threading.Lock()
+
+    @app.before_request
+    def _waechter_start():
+        with sperre:
+            laufend[threading.get_ident()] = (_anfrage.method, _anfrage.path, _zeit.monotonic(), _anfrage.remote_addr)
+
+    @app.teardown_request
+    def _waechter_ende(exc=None):
+        with sperre:
+            eintrag = laufend.pop(threading.get_ident(), None)
+        if eintrag:
+            dauer = _zeit.monotonic() - eintrag[2]
+            if dauer > 10:
+                logging.warning(f"Langsame Anfrage: {eintrag[0]} {eintrag[1]} dauerte {dauer:.0f} s (von {eintrag[3]})")
+
+    def _waechter_lauf():
+        gemeldet = set()
+        while True:
+            _zeit.sleep(15)
+            jetzt = _zeit.monotonic()
+            with sperre:
+                kopie = dict(laufend)
+            with app.app_context():  # der Datenbank-Logger braucht den App-Kontext
+                for tid, (methode, pfad, start, ip) in kopie.items():
+                    if jetzt - start > 30 and (tid, start) not in gemeldet:
+                        gemeldet.add((tid, start))
+                        logging.warning(f"Anfrage hängt seit {jetzt - start:.0f} s: {methode} {pfad} (von {ip}) – {len(kopie)} Anfragen offen")
+            gemeldet = {k for k in gemeldet if k[0] in kopie and kopie[k[0]][2] == k[1]}
+
+    threading.Thread(target=_waechter_lauf, daemon=True, name="anfrage-waechter").start()
+
     # Datenbank erstellen
     with app.app_context():
         db.create_all()
