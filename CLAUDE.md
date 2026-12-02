@@ -48,7 +48,6 @@ Entrypoint ist `run.py` → `app/` Package (gunicorn, **bewusst 1 Worker** — i
   - `videothekar_scan()`: Watchdog für hängende Radarr-Imports („Manual Import required"). Titel-Match gegen Film + TMDB-Alternativtitel (Umlaut-Normalisierung ä→ae wie bei Scene-Releases) → Auto-Import; kein Match = Falsch-Tag des Indexers → `VideothekarFall` + Web-Push an alle Admins. Auto-Import-Versuche sind auf 2 gedeckelt (In-Memory-Zähler `_vt_import_versuche`).
 - **Benachrichtigungen laufen über BoxIT** (seit 07.09.2026): der frühere eigene Web-Push (`push.py`, `sw.js`, `push-setup.js`, Tabelle `push_subscription`) wurde entfernt. BoxIT holt Ereignisse über `app/api.py` (`/api/v1`, Bearer-Token = Setting `boxit_api_token`); Ereignisse entstehen in `app/events.py` (`record_event`) bei Gesehen-Markierung, Rotation und neuen Videothekar-Fällen.
 - **`app/routes.py`** — ein Blueprint `main`; `@admin_required`-Decorator für Admin-Seiten. `build_library()` aggregiert Radarr+Sonarr+Overseerr-Anfragen mit 10-Min-In-Memory-Cache (`?refresh=1` erzwingt Neuladen).
-- **`app/main.py` ist tote Alt-Version** — läuft nicht im Container (Entrypoint ist gunicorn `run:app`), nicht editieren.
 
 ## Umgebungs-Fakten, die man nicht raten kann
 

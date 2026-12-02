@@ -8,5 +8,3 @@ plexapi
 requests
 apscheduler
 tmdbv3api
-python-dotenv
-zeroconf
