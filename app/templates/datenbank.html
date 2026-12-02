@@ -119,20 +119,6 @@
     {% endif %}
 </div>
 
-<!-- Persönliche Vorschläge (asynchron, aus dem Plex-Verlauf) -->
-<div class="vorschlaege-box mb-3" id="vorschlaege">
-    <div class="d-flex justify-content-between align-items-center mb-2 gap-2">
-        <h6 class="text-white fw-bold mb-0"><i class="bi bi-stars text-warning me-1"></i>Für dich, {{ current_user.username }}</h6>
-        <div class="d-flex align-items-center gap-2">
-            <small class="text-white-50 vs-stand"></small>
-            <button type="button" class="btn btn-sm btn-outline-light vs-refresh" title="Vorschläge neu berechnen"><i class="bi bi-arrow-clockwise"></i></button>
-        </div>
-    </div>
-    <div class="vs-body">
-        <div class="text-white-50 small"><span class="spinner-border spinner-border-sm me-2"></span>Vorschläge werden aus deinem Plex-Verlauf berechnet …</div>
-    </div>
-</div>
-
 <!-- Suchfeld + Sortierung -->
 <div class="d-flex flex-wrap gap-2 mb-3">
     <div class="input-group flex-grow-1" style="min-width: 200px; width: auto;">
@@ -236,21 +222,6 @@
     .db-actions .btn { width: 92%; font-size: 0.78rem; font-weight: 600; }
     .db-card.can-mark:hover .db-actions,
     .db-card.show-actions .db-actions { opacity: 1; pointer-events: auto; }
-
-    /* Vorschläge */
-    .vorschlaege-box { background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; padding: 12px 14px; }
-    .vs-row { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 6px; scroll-snap-type: x proximity; }
-    .vs-card { flex: 0 0 150px; scroll-snap-align: start; background: rgba(255,255,255,0.04); border-radius: 10px; overflow: hidden; text-decoration: none; color: inherit; display: flex; flex-direction: column; }
-    .vs-card:hover { background: rgba(255,255,255,0.09); color: inherit; }
-    .vs-card .vs-poster { width: 150px; height: 225px; object-fit: cover; background: #111; display: block; }
-    .vs-card .vs-noposter { width: 150px; height: 225px; display: flex; align-items: center; justify-content: center; color: #666; background: #111; }
-    .vs-card .vs-text { padding: 8px 9px 9px; }
-    .vs-card .vs-title { font-size: 0.82rem; font-weight: 700; line-height: 1.15; color: #fff; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-    .vs-card .vs-meta { font-size: 0.72rem; color: rgba(255,255,255,0.6); margin-top: 2px; }
-    .vs-card .vs-weil { font-size: 0.68rem; color: rgba(255,255,255,0.45); margin-top: 4px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-    .vs-card .vs-typ { position: absolute; top: 6px; left: 6px; }
-    .vs-card .vs-img { position: relative; }
-    @media (max-width: 575.98px) { .vs-card { flex-basis: 124px; } .vs-card .vs-poster, .vs-card .vs-noposter { width: 124px; height: 186px; } }
 
     /* Gesehen-Status */
     .watched-check {
@@ -439,47 +410,6 @@
             if (saved) sortGrids();
         }
     } catch (e) {}
-
-    // --- Persönliche Vorschläge nachladen (blockiert die Seite nicht) ---
-    (function () {
-        var box = document.getElementById('vorschlaege');
-        if (!box) return;
-        var body = box.querySelector('.vs-body'), stand = box.querySelector('.vs-stand'), btn = box.querySelector('.vs-refresh');
-        function esc(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]; }); }
-        function lade(refresh) {
-            btn.disabled = true;
-            body.innerHTML = '<div class="text-white-50 small"><span class="spinner-border spinner-border-sm me-2"></span>Vorschläge werden aus deinem Plex-Verlauf berechnet …</div>';
-            fetch('{{ url_for("main.vorschlaege_json") }}' + (refresh ? '?refresh=1' : ''))
-                .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
-                .then(function (x) {
-                    if (!x.ok) { body.innerHTML = '<div class="text-warning small"><i class="bi bi-exclamation-triangle me-1"></i>' + esc(x.d.error || 'Vorschläge nicht verfügbar') + '</div>'; return; }
-                    var v = x.d.vorschlaege || [];
-                    stand.textContent = x.d.stand ? 'Stand ' + x.d.stand : '';
-                    if (!v.length) {
-                        body.innerHTML = '<div class="text-white-50 small">Noch nichts im Plex-Verlauf – schau etwas, dann gibt es Vorschläge.</div>';
-                        return;
-                    }
-                    var html = '<div class="vs-row">';
-                    v.forEach(function (it) {
-                        var typ = it.media_type === 'tv' ? '<span class="badge bg-info text-dark vs-typ">Serie</span>' : '<span class="badge bg-success vs-typ">Film</span>';
-                        var img = it.poster ? '<img class="vs-poster" src="' + esc(it.poster) + '" alt="" loading="lazy" decoding="async">' : '<div class="vs-noposter"><i class="bi bi-image"></i></div>';
-                        var weil = it.weil && it.weil.length ? '<div class="vs-weil">weil du ' + esc(it.weil.join(' und ')) + ' geschaut hast</div>' : '';
-                        var meta = (it.year ? esc(it.year) : '') + (it.rating ? ' · ★ ' + esc(it.rating) : '');
-                        var a = it.link ? '<a class="vs-card" href="' + esc(it.link) + '" target="_blank" title="In Seerr öffnen und anfragen">' : '<div class="vs-card">';
-                        html += a + '<div class="vs-img">' + img + typ + '</div><div class="vs-text"><div class="vs-title">' + esc(it.title) + '</div><div class="vs-meta">' + meta + '</div>' + weil + '</div>' + (it.link ? '</a>' : '</div>');
-                    });
-                    html += '</div>';
-                    if (x.d.basis && x.d.basis.length) {
-                        html += '<div class="text-white-50 mt-1" style="font-size:0.7rem">Basis: deine letzten ' + x.d.basis.length + ' Titel in Plex (' + esc(x.d.basis.slice(0, 5).map(function (b) { return b.title; }).join(', ')) + (x.d.basis.length > 5 ? ', …' : '') + ')</div>';
-                    }
-                    body.innerHTML = html;
-                })
-                .catch(function () { body.innerHTML = '<div class="text-warning small">Vorschläge konnten nicht geladen werden.</div>'; })
-                .finally(function () { btn.disabled = false; });
-        }
-        btn.addEventListener('click', function () { lade(true); });
-        lade(false);
-    })();
 
     // --- Eigene Karten: Tippen (Mobile) zeigt Buttons, "Als gesehen" speichert ---
     function setWatchedUI(card, d) {

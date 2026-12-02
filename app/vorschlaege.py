@@ -5,9 +5,12 @@ Ablauf (vorschlaege_fuer_user):
   1. Plex-Konto-ID des Benutzers bestimmen (Besitzer läuft in Plex als Konto 1, geteilte
      Benutzer unter ihrer plex.tv-ID = User.plex_user_id).
   2. Wiedergabe-Verlauf holen (/status/sessions/history/all?accountID=…), Folgen auf die Serie
-     zusammenfassen, die letzten VERLAUF_TITEL eindeutigen Titel behalten.
+     zusammenfassen (einzelne Folgen zählen als ein Serientitel), die letzten VERLAUF_TITEL
+     eindeutigen Titel behalten.
   3. Je Titel die TMDB-ID aus den Plex-GUIDs lesen und bei TMDB die Empfehlungen abfragen.
   4. Punkte: jeder Treffer zählt, neuere Verlaufstitel zählen mehr; Bonus für Bewertung.
+     Filme bringen nur Film-Empfehlungen, Serien nur Serien-Empfehlungen: wer nie Serien
+     schaut, bekommt keine vorgeschlagen (und umgekehrt).
      Ausgeschlossen: schon gesehen, schon in der Mediathek (Radarr/Sonarr), als gesehen
      markiert, zu wenig Stimmen.
   5. Ergebnis ANZAHL Vorschläge, im Speicher je Benutzer CACHE_SEKUNDEN gehalten.
@@ -19,8 +22,8 @@ import xml.etree.ElementTree as ET
 
 import requests
 
-VERLAUF_TITEL = 15
-ANZAHL = 5
+VERLAUF_TITEL = 20
+ANZAHL = 8
 CACHE_SEKUNDEN = 6 * 3600
 MIN_STIMMEN = 150
 _TMDB = "https://api.themoviedb.org/3"

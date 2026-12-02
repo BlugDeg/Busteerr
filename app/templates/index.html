@@ -2,14 +2,17 @@
 {% block title %}Blockbuster Woche - Busteerr{% endblock %}
 
 {% block content %}
+<!-- HERO: Countdown links, Vorschläge rechts (Desktop); am Handy Countdown + Button -->
+<div class="row g-3 mb-4 mb-md-5 align-items-stretch">
+    <div class="col-lg-5">
 <!-- HERO COUNTDOWN (Kompakter & Mobile Responsive) -->
-<div class="hero-container text-center mb-4 mb-md-5 py-3 py-md-4 rounded-4 shadow-lg position-relative overflow-hidden text-white" 
+<div class="hero-container text-center h-100 py-3 py-md-4 rounded-4 shadow-lg position-relative overflow-hidden text-white" 
      style="background: linear-gradient(135deg, #052e16 0%, #064e3b 100%); border: 1px solid rgba(255,255,255,0.05);">
     
     <!-- Background Glow Effect -->
     <div style="position: absolute; top: -50%; right: -50%; width: 100%; height: 200%; background: radial-gradient(circle, rgba(34,197,94,0.15) 0%, transparent 70%);"></div>
 
-    <div class="position-relative d-flex flex-column align-items-center justify-content-center" style="z-index: 1;">
+    <div class="position-relative d-flex flex-column align-items-center justify-content-center h-100" style="z-index: 1;">
         
         <div class="d-flex align-items-center gap-2 mb-2">
             <h6 class="text-uppercase letter-spacing-2 m-0" style="color: #4ade80; font-size: 0.8rem;">Nächste Rotation</h6>
@@ -39,6 +42,47 @@
         </div>
         
         <p class="text-white-50 small mb-0 mt-2" style="font-size: 0.75rem;"><i class="bi bi-info-circle me-1"></i> Sonntag 23:00 Uhr</p>
+    </div>
+</div>
+    </div>
+    <div class="col-lg-7 d-none d-lg-block">
+        <div class="vorschlaege-box h-100 d-flex flex-column" id="vorschlaege">
+            <div class="d-flex justify-content-between align-items-center mb-2 gap-2">
+                <h6 class="text-white fw-bold mb-0"><i class="bi bi-stars text-warning me-1"></i>Vorschläge für dich, {{ current_user.username }}</h6>
+                <div class="d-flex align-items-center gap-2">
+                    <small class="text-white-50 vs-stand"></small>
+                    <button type="button" class="btn btn-sm btn-outline-light vs-refresh" title="Vorschläge neu berechnen"><i class="bi bi-arrow-clockwise"></i></button>
+                </div>
+            </div>
+            <div class="vs-body flex-grow-1">
+                <div class="text-white-50 small"><span class="spinner-border spinner-border-sm me-2"></span>Vorschläge werden aus deinem Plex-Verlauf berechnet …</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-12 d-lg-none">
+        <button type="button" class="btn btn-success w-100 fw-bold py-2" data-bs-toggle="modal" data-bs-target="#vsModal">
+            <i class="bi bi-stars me-1"></i>Vorschläge für dich
+        </button>
+    </div>
+</div>
+
+<!-- Handy: Vorschläge einzeln blättern -->
+<div class="modal fade" id="vsModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+        <div class="modal-content vs-modal">
+            <div class="modal-header border-0 pb-0">
+                <h6 class="modal-title text-white fw-bold"><i class="bi bi-stars text-warning me-1"></i>Für dich, {{ current_user.username }}</h6>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
+            </div>
+            <div class="modal-body pt-2">
+                <div class="vs-single text-white-50 small"><span class="spinner-border spinner-border-sm me-2"></span>Wird berechnet …</div>
+            </div>
+            <div class="modal-footer border-0 pt-0 d-flex justify-content-between align-items-center">
+                <button type="button" class="btn btn-sm btn-outline-light vs-prev"><i class="bi bi-chevron-left"></i></button>
+                <span class="text-white-50 small vs-pos"></span>
+                <button type="button" class="btn btn-sm btn-outline-light vs-next"><i class="bi bi-chevron-right"></i></button>
+            </div>
+        </div>
     </div>
 </div>
 
@@ -172,9 +216,100 @@
     }
     setInterval(updateCountdown, 1000);
     updateCountdown();
+
+    // --- Persönliche Vorschläge (Desktop-Box + Handy-Modal), nachgeladen ---
+    (function () {
+        var box = document.getElementById('vorschlaege');
+        var modal = document.getElementById('vsModal');
+        if (!box && !modal) return;
+        var body = box ? box.querySelector('.vs-body') : null, stand = box ? box.querySelector('.vs-stand') : null, btn = box ? box.querySelector('.vs-refresh') : null;
+        var single = modal.querySelector('.vs-single'), pos = modal.querySelector('.vs-pos');
+        var daten = null, idx = 0;
+        function esc(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]; }); }
+        function typBadge(it, extra) { return it.media_type === 'tv' ? '<span class="badge bg-info text-dark ' + (extra||'') + '">Serie</span>' : '<span class="badge bg-success ' + (extra||'') + '">Film</span>'; }
+        function weilText(it) { return it.weil && it.weil.length ? 'Passend wie ' + esc(it.weil[0]) : ''; }
+        function metaText(it) { return (it.year ? esc(it.year) : '') + (it.rating ? ' · ★ ' + esc(it.rating) : ''); }
+
+        function renderDesktop() {
+            if (!body) return;
+            var v = daten.vorschlaege || [];
+            if (stand) stand.textContent = daten.stand ? 'Stand ' + daten.stand : '';
+            if (!v.length) { body.innerHTML = '<div class="text-white-50 small">Noch nichts im Plex-Verlauf – schau etwas, dann gibt es Vorschläge.</div>'; return; }
+            var html = '<div class="vs-row">';
+            v.forEach(function (it) {
+                var img = it.poster ? '<img class="vs-poster" src="' + esc(it.poster) + '" alt="" loading="lazy" decoding="async">' : '<div class="vs-noposter"><i class="bi bi-image"></i></div>';
+                var a = it.link ? '<a class="vs-card" href="' + esc(it.link) + '" target="_blank" title="In Seerr öffnen und anfragen">' : '<div class="vs-card">';
+                html += a + '<div class="vs-img">' + img + typBadge(it, 'vs-typ') + '</div><div class="vs-text"><div class="vs-title">' + esc(it.title) + '</div><div class="vs-meta">' + metaText(it) + '</div><div class="vs-weil">' + weilText(it) + '</div></div>' + (it.link ? '</a>' : '</div>');
+            });
+            html += '</div>';
+            if (daten.basis && daten.basis.length) {
+                html += '<div class="text-white-50 mt-1" style="font-size:0.68rem">Basis: deine letzten ' + daten.basis.length + ' Titel in Plex</div>';
+            }
+            body.innerHTML = html;
+        }
+        function renderSingle() {
+            var v = daten ? (daten.vorschlaege || []) : [];
+            if (!v.length) { single.innerHTML = '<div class="text-white-50 small">Noch nichts im Plex-Verlauf – schau etwas, dann gibt es Vorschläge.</div>'; pos.textContent = ''; return; }
+            if (idx < 0) idx = v.length - 1; if (idx >= v.length) idx = 0;
+            var it = v[idx];
+            var img = it.poster ? '<img src="' + esc(it.poster) + '" alt="" decoding="async">' : '<div class="vs-noposter"><i class="bi bi-image"></i></div>';
+            var cta = it.link ? '<a class="btn btn-success w-100 vs-cta" href="' + esc(it.link) + '" target="_blank"><i class="bi bi-box-arrow-up-right me-1"></i>In Seerr anfragen</a>' : '';
+            single.innerHTML = '<div class="vs-one">' + img + '<div class="d-flex align-items-center gap-2 mt-2">' + typBadge(it) + '<span class="vs-meta">' + metaText(it) + '</span></div><div class="vs-title">' + esc(it.title) + '</div><div class="vs-weil">' + weilText(it) + '</div>' + cta + '</div>';
+            pos.textContent = (idx + 1) + ' / ' + v.length;
+        }
+        function fehler(msg) {
+            var h = '<div class="text-warning small"><i class="bi bi-exclamation-triangle me-1"></i>' + esc(msg) + '</div>';
+            if (body) body.innerHTML = h; single.innerHTML = h; pos.textContent = '';
+        }
+        function lade(refresh) {
+            if (btn) btn.disabled = true;
+            var warte = '<div class="text-white-50 small"><span class="spinner-border spinner-border-sm me-2"></span>Vorschläge werden aus deinem Plex-Verlauf berechnet …</div>';
+            if (body) body.innerHTML = warte; single.innerHTML = warte;
+            fetch('{{ url_for("main.vorschlaege_json") }}' + (refresh ? '?refresh=1' : ''))
+                .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+                .then(function (x) {
+                    if (!x.ok) { fehler(x.d.error || 'Vorschläge nicht verfügbar'); return; }
+                    daten = x.d; idx = 0; renderDesktop(); renderSingle();
+                })
+                .catch(function () { fehler('Vorschläge konnten nicht geladen werden.'); })
+                .finally(function () { if (btn) btn.disabled = false; });
+        }
+        if (btn) btn.addEventListener('click', function () { lade(true); });
+        modal.querySelector('.vs-prev').addEventListener('click', function () { idx--; renderSingle(); });
+        modal.querySelector('.vs-next').addEventListener('click', function () { idx++; renderSingle(); });
+        // Wischen im Modal
+        var x0 = null;
+        single.addEventListener('touchstart', function (e) { x0 = e.touches[0].clientX; }, { passive: true });
+        single.addEventListener('touchend', function (e) { if (x0 === null) return; var dx = e.changedTouches[0].clientX - x0; x0 = null; if (dx < -40) { idx++; renderSingle(); } else if (dx > 40) { idx--; renderSingle(); } }, { passive: true });
+        lade(false);
+    })();
 </script>
 
 <style>
+    /* Vorschläge (Desktop-Box rechts neben dem Countdown) */
+    .vorschlaege-box { background: linear-gradient(135deg, #0b1f14 0%, #0f2a1c 100%); border: 1px solid rgba(255,255,255,0.06); border-radius: 1rem; padding: 14px 16px; box-shadow: 0 .5rem 1rem rgba(0,0,0,.3); }
+    .vs-row { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 6px; scroll-snap-type: x proximity; }
+    .vs-row::-webkit-scrollbar { height: 6px; } .vs-row::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 3px; }
+    .vs-card { flex: 0 0 126px; scroll-snap-align: start; background: rgba(255,255,255,0.04); border-radius: 10px; overflow: hidden; text-decoration: none; color: inherit; display: flex; flex-direction: column; }
+    .vs-card:hover { background: rgba(255,255,255,0.09); color: inherit; }
+    .vs-card .vs-img { position: relative; }
+    .vs-card .vs-poster { width: 126px; height: 189px; object-fit: cover; background: #111; display: block; }
+    .vs-card .vs-noposter { width: 126px; height: 189px; display: flex; align-items: center; justify-content: center; color: #666; background: #111; }
+    .vs-card .vs-typ { position: absolute; top: 6px; left: 6px; font-size: 0.65rem; }
+    .vs-card .vs-text { padding: 7px 8px 8px; }
+    .vs-card .vs-title { font-size: 0.78rem; font-weight: 700; line-height: 1.15; color: #fff; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .vs-card .vs-meta { font-size: 0.7rem; color: rgba(255,255,255,0.6); margin-top: 2px; }
+    .vs-card .vs-weil { font-size: 0.66rem; color: rgba(255,255,255,0.45); margin-top: 3px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    /* Handy: eine Karte gross im Modal */
+    .vs-modal { background: linear-gradient(135deg, #0b1f14 0%, #0f2a1c 100%); border: 1px solid rgba(255,255,255,0.08); }
+    .vs-single .vs-one { display: block; text-decoration: none; color: inherit; }
+    .vs-single .vs-one img { width: 100%; aspect-ratio: 2/3; object-fit: cover; border-radius: 10px; background: #111; display: block; }
+    .vs-single .vs-one .vs-noposter { width: 100%; aspect-ratio: 2/3; display: flex; align-items: center; justify-content: center; color: #666; background: #111; border-radius: 10px; }
+    .vs-single .vs-one .vs-title { font-size: 1.05rem; font-weight: 700; color: #fff; margin-top: 10px; }
+    .vs-single .vs-one .vs-meta { font-size: 0.8rem; color: rgba(255,255,255,0.6); }
+    .vs-single .vs-one .vs-weil { font-size: 0.78rem; color: rgba(255,255,255,0.5); margin-top: 4px; }
+    .vs-single .vs-one .vs-cta { margin-top: 10px; }
+
     /* RESPONSIVE FONT SIZES (CLAMP) */
     .countdown-number {
         /* Schrumpft auf Mobile automatisch, wächst auf Desktop */
