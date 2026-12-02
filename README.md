@@ -47,8 +47,7 @@ docker stop busteerr && docker rm busteerr
 docker run -d --name busteerr --restart unless-stopped \
   --network host \
   -v /media/pi/Seagate/busteerr_config:/config \
-  -e "SECRET_KEY=${SECRET_KEY}" \
-  -e "TZ=Europe/Zurich" \
+  --env-file /opt/busteerr/.env \
   busteerr:latest
 docker image prune -f    # WICHTIG: Alte Images aufraeumen!
 ```
