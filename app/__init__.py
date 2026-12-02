@@ -68,6 +68,27 @@ def _ergaenze_fehlende_spalten():
     db.session.commit()
 
 
+def _migriere_watched_staffeln():
+    """Einmalig (2026-12-02): Tabelle `watched` bekommt die Spalte `season` und eine neue
+    Eindeutigkeits-Regel (user, media_type, tmdb_id, season). SQLite kann Constraints nicht
+    ändern, darum Tabelle neu anlegen und Daten übernehmen (season = 0 = ganzer Titel)."""
+    from sqlalchemy import inspect, text
+    from .models import Watched
+    insp = inspect(db.engine)
+    if 'watched' not in insp.get_table_names():
+        return
+    if 'season' in {c['name'] for c in insp.get_columns('watched')}:
+        return
+    logging.info("Datenbank: baue Tabelle watched um (Staffel-Markierungen)…")
+    with db.engine.begin() as conn:
+        conn.execute(text('ALTER TABLE watched RENAME TO watched_alt'))
+        Watched.__table__.create(conn)
+        conn.execute(text('INSERT INTO watched (id, user_id, media_type, tmdb_id, title, poster, created_at, season) '
+                          'SELECT id, user_id, media_type, tmdb_id, title, poster, created_at, 0 FROM watched_alt'))
+        conn.execute(text('DROP TABLE watched_alt'))
+    logging.info("Datenbank: Tabelle watched umgebaut.")
+
+
 def create_app():
     app = Flask(__name__)
     
@@ -150,6 +171,7 @@ def create_app():
     # Datenbank erstellen
     with app.app_context():
         db.create_all()
+        _migriere_watched_staffeln()
         _ergaenze_fehlende_spalten()
         
         # --- LOGGER AKTIVIEREN ---

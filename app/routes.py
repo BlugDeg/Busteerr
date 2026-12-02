@@ -202,6 +202,12 @@ def _build_library_uncached():
             'network': sh.get('network'),
             'have': stats.get('episodeFileCount', 0),
             'total': stats.get('totalEpisodeCount', 0),
+            # Staffeln mit mindestens einer Datei (Specials/Staffel 0 ausgelassen)
+            'seasons': [{'n': se.get('seasonNumber'),
+                         'have': (se.get('statistics') or {}).get('episodeFileCount', 0),
+                         'total': (se.get('statistics') or {}).get('totalEpisodeCount', 0)}
+                        for se in (sh.get('seasons') or [])
+                        if se.get('seasonNumber') and (se.get('statistics') or {}).get('episodeFileCount', 0) > 0],
             'requesters': series_req.get(int(tmdb_id), []) if tmdb_id else [],
             'rating': (sh.get('ratings') or {}).get('value'),
             'added': sh.get('added'),
@@ -333,12 +339,14 @@ def datenbank():
         flash("Mediathek konnte nicht geladen werden. Prüfe Radarr/Sonarr/Overseerr-Einstellungen.", "danger")
         lib = {'movies': [], 'series': [], 'generated_at': '-'}
     me = (current_user.username or '').lower()
-    watched_set = {(w.media_type, w.tmdb_id)
-                   for w in Watched.query.filter_by(user_id=current_user.id).all()}
+    # (media_type, tmdb_id) -> Menge der markierten Staffeln; 0 = ganzer Titel
+    watched_map = {}
+    for w in Watched.query.filter_by(user_id=current_user.id).all():
+        watched_map.setdefault((w.media_type, w.tmdb_id), set()).add(w.season or 0)
     return render_template('datenbank.html',
                            movies=lib['movies'], series=lib['series'],
                            generated_at=lib['generated_at'], overseerr_url=overseerr_url,
-                           me=me, watched_set=watched_set, storage=get_storage_info())
+                           me=me, watched_map=watched_map, storage=get_storage_info())
 
 
 @main.route('/datenbank/gesehen')
@@ -377,8 +385,21 @@ def gesehen():
         })
         if not item and w.title and g['title'].startswith('TMDB #'):
             g['title'], g['poster'] = w.title, w.poster
-        g['users'].append({'name': u.username, 'date': w.created_at})
+        # Eine Zeile pro Benutzer, Staffeln gesammelt (0 = ganzer Titel)
+        eintrag = next((x for x in g['users'] if x['name'] == u.username), None)
+        if not eintrag:
+            eintrag = {'name': u.username, 'date': w.created_at, 'seasons': set(), 'all': False}
+            g['users'].append(eintrag)
+        if (w.season or 0) == 0:
+            eintrag['all'] = True
+        else:
+            eintrag['seasons'].add(w.season)
+        if w.created_at and (not eintrag['date'] or w.created_at > eintrag['date']):
+            eintrag['date'] = w.created_at
 
+    for g in groups.values():
+        for x in g['users']:
+            x['seasons_str'] = '' if x['all'] else ', '.join(f"S{n}" for n in sorted(x['seasons']))
     grouped = sorted(groups.values(), key=lambda g: len(g['users']), reverse=True)
     total_marks = len(rows)
 
@@ -398,29 +419,83 @@ def gesehen():
 @main.route('/datenbank/watched', methods=['POST'])
 @login_required
 def toggle_watched():
+    """Gesehen-Markierung umschalten. Ohne `season` (oder 0) gilt der ganze Titel;
+    mit `season` nur diese Staffel. `seasons` = alle vorhandenen Staffeln der Serie
+    (vom Client), damit beim Abwählen einer Staffel aus einer Ganz-Markierung die
+    übrigen Staffeln einzeln stehen bleiben."""
     data = request.get_json(silent=True) or {}
     media_type = data.get('media_type')
     try:
         tmdb_id = int(data.get('tmdb_id'))
+        season = int(data.get('season') or 0)
+        verfuegbar = sorted({int(x) for x in (data.get('seasons') or []) if int(x) > 0})
     except (TypeError, ValueError):
-        return jsonify({"error": "ungültige tmdb_id"}), 400
+        return jsonify({"error": "ungültige Angaben"}), 400
     if media_type not in ('movie', 'tv'):
         return jsonify({"error": "ungültiger media_type"}), 400
+    if season and media_type != 'tv':
+        return jsonify({"error": "Staffeln gibt es nur bei Serien"}), 400
 
-    row = Watched.query.filter_by(user_id=current_user.id,
-                                  media_type=media_type, tmdb_id=tmdb_id).first()
     titel, poster = _titel_aus_cache(media_type, tmdb_id)
-    daten = {'media_type': media_type, 'tmdb_id': tmdb_id, 'title': titel, 'poster': poster}
-    if row:
-        db.session.delete(row)
+    titel_db = None if titel.startswith('TMDB #') else titel
+    rows = Watched.query.filter_by(user_id=current_user.id, media_type=media_type, tmdb_id=tmdb_id).all()
+    ganz = next((r for r in rows if (r.season or 0) == 0), None)
+    einzel = {r.season: r for r in rows if (r.season or 0) > 0}
+
+    def _neu(se):
+        return Watched(user_id=current_user.id, media_type=media_type, tmdb_id=tmdb_id,
+                       title=titel_db, poster=poster, season=se)
+
+    if season == 0:
+        if ganz:
+            # ganzer Titel wieder ungesehen: alles weg
+            for r in rows:
+                db.session.delete(r)
+            db.session.commit()
+            record_event('unwatched', f"{current_user.username} hat «{titel}» wieder als ungesehen markiert",
+                         user=current_user.username,
+                         data={'media_type': media_type, 'tmdb_id': tmdb_id, 'title': titel, 'poster': poster})
+            return jsonify({"watched": False, "all": False, "seasons": []})
+        # ganzer Titel gesehen: Einzelstaffeln zusammenfassen
+        for r in einzel.values():
+            db.session.delete(r)
+        db.session.add(_neu(0))
         db.session.commit()
-        record_event('unwatched', f"{current_user.username} hat «{titel}» wieder als ungesehen markiert", user=current_user.username, data=daten)
-        return jsonify({"watched": False})
-    db.session.add(Watched(user_id=current_user.id, media_type=media_type, tmdb_id=tmdb_id,
-                           title=None if titel.startswith('TMDB #') else titel, poster=poster))
+        record_event('watched', f"{current_user.username} hat «{titel}» als gesehen markiert",
+                     user=current_user.username,
+                     data={'media_type': media_type, 'tmdb_id': tmdb_id, 'title': titel, 'poster': poster})
+        return jsonify({"watched": True, "all": True, "seasons": verfuegbar})
+
+    # Einzelne Staffel
+    if ganz:
+        # Ganz-Markierung in Einzelstaffeln auflösen, dann diese Staffel abwählen
+        db.session.delete(ganz)
+        for se in verfuegbar:
+            if se != season and se not in einzel:
+                db.session.add(_neu(se))
+        for se, r in einzel.items():
+            if se == season:
+                db.session.delete(r)
+        jetzt_gesehen = False
+    elif season in einzel:
+        db.session.delete(einzel[season])
+        jetzt_gesehen = False
+    else:
+        db.session.add(_neu(season))
+        jetzt_gesehen = True
     db.session.commit()
-    record_event('watched', f"{current_user.username} hat «{titel}» als gesehen markiert", user=current_user.username, data=daten)
-    return jsonify({"watched": True})
+    markiert = sorted({(r.season or 0) for r in Watched.query.filter_by(
+        user_id=current_user.id, media_type=media_type, tmdb_id=tmdb_id).all()} - {0})
+    alle = bool(verfuegbar) and set(verfuegbar) <= set(markiert)
+    daten = {'media_type': media_type, 'tmdb_id': tmdb_id, 'title': titel, 'poster': poster,
+             'season': season, 'seasons': markiert}
+    if jetzt_gesehen:
+        record_event('watched', f"{current_user.username} hat «{titel}» Staffel {season} als gesehen markiert",
+                     user=current_user.username, data=daten)
+    else:
+        record_event('unwatched', f"{current_user.username} hat «{titel}» Staffel {season} wieder als ungesehen markiert",
+                     user=current_user.username, data=daten)
+    return jsonify({"watched": alle, "all": alle, "seasons": markiert})
 
 
 def _titel_aus_cache(media_type, tmdb_id):

@@ -20,7 +20,7 @@
 </div>
 {% endif %}
 
-<p class="text-white-50 small mb-4">Übersicht aller Titel, die Benutzer als gesehen markiert haben — sortiert nach Anzahl Markierungen.</p>
+<p class="text-white-50 small mb-4">Übersicht aller Titel, die Benutzer als gesehen markiert haben — sortiert nach Anzahl Markierungen. Bei Serien steht in Klammern, welche Staffeln gesehen sind (ohne Klammer = ganze Serie).</p>
 
 {% if groups %}
 <div class="row row-cols-1 row-cols-md-2 g-3">
@@ -55,7 +55,7 @@
                     <div class="d-flex flex-wrap gap-1">
                         {% for u in g.users %}
                         <span class="badge bg-dark border border-secondary text-light" title="{{ u.date.strftime('%d.%m.%Y %H:%M') if u.date else '' }}">
-                            <i class="bi bi-person-fill me-1 text-success"></i>{{ u.name }}
+                            <i class="bi bi-person-fill me-1 text-success"></i>{{ u.name }}{% if u.seasons_str %} <span class="text-warning">({{ u.seasons_str }})</span>{% endif %}
                         </span>
                         {% endfor %}
                     </div>

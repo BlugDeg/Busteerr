@@ -50,8 +50,10 @@ class Watched(db.Model):
     # später aus Radarr/Sonarr entfernt wurde (sonst nur noch „TMDB #…“)
     title = db.Column(db.String(300))
     poster = db.Column(db.String(500))
+    # 0 = ganzer Titel (Film oder komplette Serie), sonst Staffelnummer (nur bei 'tv')
+    season = db.Column(db.Integer, nullable=False, default=0, server_default='0')
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    __table_args__ = (db.UniqueConstraint('user_id', 'media_type', 'tmdb_id', name='uq_watched'),)
+    __table_args__ = (db.UniqueConstraint('user_id', 'media_type', 'tmdb_id', 'season', name='uq_watched'),)
 
 class LogEntry(db.Model):
     """Speichert System-Logs für das Frontend."""

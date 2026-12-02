@@ -6,7 +6,12 @@
     {% for item in items %}
     {% set is_mine = me and (me in (item.requesters | map('lower') | list)) %}
     {% set kann_markieren = is_mine or current_user.is_admin %}
-    {% set is_watched = (mtype, item.tmdb_id) in watched_set %}
+    {% set ws = watched_map.get((mtype, item.tmdb_id)) or [] %}
+    {% set avail = (item.seasons | map(attribute='n') | list) if item.seasons is defined else [] %}
+    {% set fehlend = avail | reject('in', ws) | list %}
+    {% set is_watched = (0 in ws) or (avail and fehlend | length == 0) %}
+    {% set is_partial = (not is_watched) and (ws | length > 0) %}
+    {% set ws_count = (avail | length) - (fehlend | length) %}
     {% set link = (overseerr_url ~ '/' ~ mtype ~ '/' ~ item.tmdb_id) if overseerr_url != '#' else '#' %}
     <div class="col db-item"
          data-mine="{{ '1' if is_mine else '0' }}"
@@ -16,8 +21,8 @@
          data-year="{{ item.year or '' }}"
          data-added="{{ item.added or '' }}"
          data-size="{{ item.size or 0 }}">
-        <div class="db-card {% if is_mine %}is-mine{% endif %} {% if kann_markieren %}can-mark{% endif %} {% if is_watched %}is-watched{% endif %}"
-             {% if kann_markieren %}data-tmdb="{{ item.tmdb_id }}" data-mtype="{{ mtype }}"{% endif %}>
+        <div class="db-card {% if is_mine %}is-mine{% endif %} {% if kann_markieren %}can-mark{% endif %} {% if is_watched %}is-watched{% endif %} {% if is_partial %}is-partial{% endif %}"
+             {% if kann_markieren %}data-tmdb="{{ item.tmdb_id }}" data-mtype="{{ mtype }}" data-seasons='{{ avail | tojson }}'{% endif %}>
             <div class="poster-wrapper bg-dark">
                 {% if item.poster %}
                     <img src="{{ item.poster }}" alt="{{ item.title }}" loading="lazy" decoding="async" class="poster-img">
@@ -29,7 +34,7 @@
                 <div class="ep-badge"><span class="badge bg-dark border border-secondary">{{ item.have }}/{{ item.total }}</span></div>
                 {% endif %}
 
-                <div class="watched-check" title="Als gesehen markiert"><i class="bi bi-check-lg"></i></div>
+                <div class="watched-check" title="Als gesehen markiert"><i class="bi bi-check-lg"></i><span class="partial-lbl">{{ ws_count }}/{{ avail | length }}</span></div>
 
                 <div class="db-info">
                     <h6 class="db-title">{{ item.title }}</h6>
@@ -48,8 +53,16 @@
                 {% if kann_markieren %}
                 <div class="db-actions">
                     <button type="button" class="btn btn-sm act-watched {{ 'btn-warning' if is_watched else 'btn-success' }}">
-                        <i class="bi {{ 'bi-arrow-counterclockwise' if is_watched else 'bi-check-circle' }} me-1"></i><span class="lbl">{{ 'Gesehen ✓' if is_watched else 'Als gesehen' }}</span>
+                        <i class="bi {{ 'bi-arrow-counterclockwise' if is_watched else 'bi-check-circle' }} me-1"></i><span class="lbl">{{ 'Gesehen ✓' if is_watched else ('Alles gesehen' if kind == 'serien' else 'Als gesehen') }}</span>
                     </button>
+                    {% if kind == 'serien' and avail %}
+                    <div class="season-chips" title="Einzelne Staffeln als gesehen markieren">
+                        {% for se in item.seasons %}
+                        {% set se_on = (0 in ws) or (se.n in ws) %}
+                        <button type="button" class="btn btn-sm act-season {{ 'btn-success' if se_on else 'btn-outline-light' }}" data-season="{{ se.n }}" title="Staffel {{ se.n }}: {{ se.have }}/{{ se.total }} Folgen">S{{ se.n }}</button>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
                     <a href="{{ link }}" target="_blank" class="btn btn-sm btn-outline-light act-overseerr">
                         <i class="bi bi-box-arrow-up-right me-1"></i>Overseerr
                     </a>
@@ -219,6 +232,13 @@
     }
     .db-card.is-watched .watched-check { display: flex; }
     .db-card.is-watched .poster-wrapper img { filter: grayscale(45%) brightness(0.78); }
+    .watched-check .partial-lbl { display: none; font-size: 0.68rem; font-weight: 700; }
+    .db-card.is-partial .watched-check { display: flex; background: #d97706; width: auto; min-width: 26px; padding: 0 7px; border-radius: 13px; }
+    .db-card.is-partial .watched-check .bi { display: none; }
+    .db-card.is-partial .watched-check .partial-lbl { display: inline; }
+    .db-card.is-partial .poster-wrapper img { filter: grayscale(20%) brightness(0.9); }
+    .season-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; width: 92%; }
+    .db-actions .season-chips .btn { width: auto; min-width: 38px; padding: 2px 7px; font-size: 0.72rem; }
 
     /* Graues Speicher-Kästchen */
     .storage-box {
@@ -392,15 +412,42 @@
     } catch (e) {}
 
     // --- Eigene Karten: Tippen (Mobile) zeigt Buttons, "Als gesehen" speichert ---
-    function setWatchedUI(card, watched) {
-        card.classList.toggle('is-watched', watched);
+    function setWatchedUI(card, d) {
+        // d: {all: bool, seasons: [n, ...]} – all = ganzer Titel gesehen
+        const avail = JSON.parse(card.dataset.seasons || '[]');
+        const seasons = d.seasons || [];
+        const full = !!d.all || (avail.length > 0 && avail.every(function (n) { return seasons.indexOf(n) >= 0; }));
+        const partial = !full && seasons.length > 0;
+        card.classList.toggle('is-watched', full);
+        card.classList.toggle('is-partial', partial);
+        const lbl = card.querySelector('.partial-lbl');
+        if (lbl) lbl.textContent = avail.filter(function (n) { return seasons.indexOf(n) >= 0; }).length + '/' + avail.length;
+        card.querySelectorAll('.act-season').forEach(function (chip) {
+            const on = full || seasons.indexOf(parseInt(chip.dataset.season, 10)) >= 0;
+            chip.classList.toggle('btn-success', on);
+            chip.classList.toggle('btn-outline-light', !on);
+        });
         const btn = card.querySelector('.act-watched');
         if (!btn) return;
-        btn.classList.toggle('btn-success', !watched);
-        btn.classList.toggle('btn-warning', watched);
-        btn.querySelector('.lbl').textContent = watched ? 'Gesehen ✓' : 'Als gesehen';
+        btn.classList.toggle('btn-success', !full);
+        btn.classList.toggle('btn-warning', full);
+        btn.querySelector('.lbl').textContent = full ? 'Gesehen ✓' : (avail.length ? 'Alles gesehen' : 'Als gesehen');
         const icon = btn.querySelector('i');
-        icon.className = 'bi me-1 ' + (watched ? 'bi-arrow-counterclockwise' : 'bi-check-circle');
+        icon.className = 'bi me-1 ' + (full ? 'bi-arrow-counterclockwise' : 'bi-check-circle');
+    }
+
+    function sendeWatched(card, button, season) {
+        button.disabled = true;
+        fetch('{{ url_for("main.toggle_watched") }}', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ tmdb_id: card.dataset.tmdb, media_type: card.dataset.mtype,
+                                   season: season || 0, seasons: JSON.parse(card.dataset.seasons || '[]') })
+        })
+        .then(function (r) { return r.json(); })
+        .then(function (d) { if (typeof d.watched === 'boolean') setWatchedUI(card, d); })
+        .catch(function () {})
+        .finally(function () { button.disabled = false; });
     }
 
     // Touch-Gerät? Dann öffnet der erste Tipp IMMER nur das Overlay (nie direkt Overseerr).
@@ -426,16 +473,14 @@
         const watchedBtn = e.target.closest('.act-watched');
         if (watchedBtn) {
             e.preventDefault();
-            watchedBtn.disabled = true;
-            fetch('{{ url_for("main.toggle_watched") }}', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ tmdb_id: card.dataset.tmdb, media_type: card.dataset.mtype })
-            })
-            .then(function (r) { return r.json(); })
-            .then(function (d) { if (typeof d.watched === 'boolean') setWatchedUI(card, d.watched); })
-            .catch(function () {})
-            .finally(function () { watchedBtn.disabled = false; });
+            sendeWatched(card, watchedBtn, 0);
+            return;
+        }
+        // Einzelne Staffel (nur Serien) – Overlay bleibt offen
+        const seasonBtn = e.target.closest('.act-season');
+        if (seasonBtn) {
+            e.preventDefault();
+            sendeWatched(card, seasonBtn, parseInt(seasonBtn.dataset.season, 10));
             return;
         }
 
