@@ -4,7 +4,7 @@
 {% block content %}
 <!-- HERO: Countdown links, Vorschläge rechts (Desktop); am Handy Countdown + Button -->
 <div class="row g-3 mb-4 mb-md-5 align-items-stretch">
-    <div class="col-lg-5">
+    <div class="col-lg-4">
 <!-- HERO COUNTDOWN (Kompakter & Mobile Responsive) -->
 <div class="hero-container text-center h-100 py-3 py-md-4 rounded-4 shadow-lg position-relative overflow-hidden text-white" 
      style="background: linear-gradient(135deg, #052e16 0%, #064e3b 100%); border: 1px solid rgba(255,255,255,0.05);">
@@ -45,7 +45,7 @@
     </div>
 </div>
     </div>
-    <div class="col-lg-7 d-none d-lg-block">
+    <div class="col-lg-8 d-none d-lg-block">
         <div class="vorschlaege-box h-100 d-flex flex-column" id="vorschlaege">
             <div class="d-flex justify-content-between align-items-center mb-2 gap-2">
                 <h6 class="text-white fw-bold mb-0"><i class="bi bi-stars text-warning me-1"></i>Vorschläge für dich, {{ current_user.username }}</h6>
@@ -243,7 +243,7 @@
             });
             html += '</div>';
             if (daten.basis && daten.basis.length) {
-                html += '<div class="text-white-50 mt-1" style="font-size:0.68rem">Basis: deine letzten ' + daten.basis.length + ' Titel in Plex</div>';
+                html += '<div class="text-white-50 mt-2" style="font-size:0.66rem">Basis: deine letzten ' + daten.basis.length + ' Titel in Plex</div>';
             }
             body.innerHTML = html;
         }
@@ -287,19 +287,18 @@
 
 <style>
     /* Vorschläge (Desktop-Box rechts neben dem Countdown) */
-    .vorschlaege-box { background: linear-gradient(135deg, #0b1f14 0%, #0f2a1c 100%); border: 1px solid rgba(255,255,255,0.06); border-radius: 1rem; padding: 14px 16px; box-shadow: 0 .5rem 1rem rgba(0,0,0,.3); }
-    .vs-row { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 6px; scroll-snap-type: x proximity; }
-    .vs-row::-webkit-scrollbar { height: 6px; } .vs-row::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 3px; }
-    .vs-card { flex: 0 0 126px; scroll-snap-align: start; background: rgba(255,255,255,0.04); border-radius: 10px; overflow: hidden; text-decoration: none; color: inherit; display: flex; flex-direction: column; }
+    .vorschlaege-box { background: linear-gradient(135deg, #0b1f14 0%, #0f2a1c 100%); border: 1px solid rgba(255,255,255,0.06); border-radius: 1rem; padding: 12px 14px; box-shadow: 0 .5rem 1rem rgba(0,0,0,.3); }
+    .vs-row { display: flex; gap: 8px; }
+        .vs-card { flex: 1 1 0; min-width: 0; background: rgba(255,255,255,0.04); border-radius: 10px; overflow: hidden; text-decoration: none; color: inherit; display: flex; flex-direction: column; }
     .vs-card:hover { background: rgba(255,255,255,0.09); color: inherit; }
     .vs-card .vs-img { position: relative; }
-    .vs-card .vs-poster { width: 126px; height: 189px; object-fit: cover; background: #111; display: block; }
-    .vs-card .vs-noposter { width: 126px; height: 189px; display: flex; align-items: center; justify-content: center; color: #666; background: #111; }
-    .vs-card .vs-typ { position: absolute; top: 6px; left: 6px; font-size: 0.65rem; }
-    .vs-card .vs-text { padding: 7px 8px 8px; }
-    .vs-card .vs-title { font-size: 0.78rem; font-weight: 700; line-height: 1.15; color: #fff; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-    .vs-card .vs-meta { font-size: 0.7rem; color: rgba(255,255,255,0.6); margin-top: 2px; }
-    .vs-card .vs-weil { font-size: 0.66rem; color: rgba(255,255,255,0.45); margin-top: 3px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .vs-card .vs-poster { width: 100%; aspect-ratio: 2/3; object-fit: cover; background: #111; display: block; }
+    .vs-card .vs-noposter { width: 100%; aspect-ratio: 2/3; display: flex; align-items: center; justify-content: center; color: #666; background: #111; }
+    .vs-card .vs-typ { position: absolute; top: 4px; left: 4px; font-size: 0.58rem; padding: 2px 5px; }
+    .vs-card .vs-text { padding: 5px 6px 6px; }
+    .vs-card .vs-title { font-size: 0.7rem; font-weight: 700; line-height: 1.15; color: #fff; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .vs-card .vs-meta { font-size: 0.64rem; color: rgba(255,255,255,0.6); margin-top: 2px; }
+    .vs-card .vs-weil { font-size: 0.6rem; color: rgba(255,255,255,0.45); margin-top: 3px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
     /* Handy: eine Karte gross im Modal */
     .vs-modal { background: linear-gradient(135deg, #0b1f14 0%, #0f2a1c 100%); border: 1px solid rgba(255,255,255,0.08); }
     .vs-single .vs-one { display: block; text-decoration: none; color: inherit; }
@@ -313,13 +312,13 @@
     /* RESPONSIVE FONT SIZES (CLAMP) */
     .countdown-number {
         /* Schrumpft auf Mobile automatisch, wächst auf Desktop */
-        font-size: clamp(1.8rem, 4vw, 3.5rem); 
+        font-size: clamp(1.8rem, 3vw, 2.6rem); 
         font-weight: 700;
         line-height: 1;
     }
     
     .countdown-divider {
-        font-size: clamp(1.5rem, 4vw, 3rem);
+        font-size: clamp(1.3rem, 3vw, 2.2rem);
         font-weight: 300;
         opacity: 0.3;
         color: white;
