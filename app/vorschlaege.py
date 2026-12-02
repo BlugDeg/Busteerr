@@ -1,5 +1,5 @@
 """Persönliche Vorschläge: pro Plex-Benutzer aus den zuletzt gesehenen Titeln (Plex-Verlauf)
-TMDB-Empfehlungen holen, Bekanntes aussortieren, die fünf besten zurückgeben.
+TMDB-Empfehlungen holen, Bekanntes aussortieren, die ANZAHL besten zurückgeben.
 
 Ablauf (vorschlaege_fuer_user):
   1. Plex-Konto-ID des Benutzers bestimmen (Besitzer läuft in Plex als Konto 1, geteilte
@@ -13,14 +13,21 @@ Ablauf (vorschlaege_fuer_user):
      schaut, bekommt keine vorgeschlagen (und umgekehrt).
      Ausgeschlossen: schon gesehen, schon in der Mediathek (Radarr/Sonarr), als gesehen
      markiert, zu wenig Stimmen.
+     Nur Erschienenes: Filme mindestens FILM_MIN_ALTER_TAGE nach dem Kinostart (vorher gibt es
+     in der Regel keinen Download), Serien ab Erstausstrahlung; ohne Datum raus.
   5. Aktualität: letzte 10 Jahre volles Gewicht, danach 3 % pro Jahr weniger, vor 1990 halb;
      höchstens MAX_KLASSIKER Titel von vor KLASSIKER_JAHR.
-  6. Ergebnis ANZAHL Vorschläge, im Speicher je Benutzer CACHE_SEKUNDEN gehalten.
+  6. Status je Vorschlag (für das Abzeichen auf der Karte): Filme werden bei Radarr nachgeschlagen,
+     'offen' = Digital- oder Heimkino-Release liegt zurück (ladbar), 'unsicher' = noch nicht
+     (Fragezeichen). Serien 'offen'. Der Seerr-Status (angefragt/verfügbar/blockiert) wird in
+     routes.vorschlaege_json() überlagert, weil er sich schneller ändert als dieser Cache.
+  7. Ergebnis ANZAHL Vorschläge, im Speicher je Benutzer CACHE_SEKUNDEN gehalten.
 """
 import logging
 import threading
 import time
 import xml.etree.ElementTree as ET
+from datetime import date, timedelta
 
 import requests
 
@@ -30,6 +37,7 @@ CACHE_SEKUNDEN = 6 * 3600
 MIN_STIMMEN = 150
 MAX_KLASSIKER = 1       # höchstens so viele Titel von vor KLASSIKER_JAHR
 KLASSIKER_JAHR = 2000
+FILM_MIN_ALTER_TAGE = 60  # Kinostart muss so lange zurückliegen, sonst gilt der Film als noch nicht ladbar
 _TMDB = "https://api.themoviedb.org/3"
 _POSTER = "https://image.tmdb.org/t/p/w342"
 
@@ -135,7 +143,7 @@ def _berechne(user, settings, bekannt_tmdb, watched_tmdb):
             k = (b['media_type'], r.get('id'))
             if not r.get('id') or k in verlauf_ids or k in bekannt_tmdb or k in watched_tmdb:
                 continue
-            if (r.get('vote_count') or 0) < MIN_STIMMEN:
+            if (r.get('vote_count') or 0) < MIN_STIMMEN or not _erschienen(r, b['media_type']):
                 continue
             rang = 1.0 - pos / 40.0                       # weiter vorne in der TMDB-Liste = besser
             jahr = _jahr(r)
@@ -153,6 +161,7 @@ def _berechne(user, settings, bekannt_tmdb, watched_tmdb):
                 e['weil'].append(b['title'])
 
     auswahl = _auswaehlen(punkte, info, basis)
+    _radarr_status(settings, auswahl)
     return auswahl, [{'title': b['title'], 'media_type': b['media_type']} for b in basis]
 
 
@@ -163,10 +172,48 @@ def _jahr(r):
         return None
 
 
+def _datum(text):
+    try:
+        return date.fromisoformat((text or '')[:10])
+    except ValueError:
+        return None
+
+
+def _erschienen(r, media_type):
+    """Nur Titel, die es realistisch schon zu laden gibt: Filme FILM_MIN_ALTER_TAGE nach dem
+    Kinostart, Serien ab Erstausstrahlung. Ohne Datum: raus."""
+    d = _datum(r.get('release_date') if media_type == 'movie' else r.get('first_air_date'))
+    if not d:
+        return False
+    frist = timedelta(days=FILM_MIN_ALTER_TAGE) if media_type == 'movie' else timedelta(0)
+    return d <= date.today() - frist
+
+
+def _radarr_status(settings, auswahl):
+    """Setzt e['status'] = 'offen' (ladbar) oder 'unsicher' (laut Radarr noch kein Digital-/Heimkino-Release).
+    Serien und Fehlerfälle: 'offen'. Höchstens ANZAHL Radarr-Aufrufe, je 8 s."""
+    url, key = (settings.get('radarr_url') or '').rstrip('/'), settings.get('radarr_api_key')
+    heute = date.today()
+    for e in auswahl:
+        e['status'] = 'offen'
+        if e['media_type'] != 'movie' or not url or not key:
+            continue
+        try:
+            r = requests.get(f"{url}/api/v3/movie/lookup/tmdb", params={'tmdbId': e['tmdb_id']},
+                             headers={'X-Api-Key': key}, timeout=8)
+            r.raise_for_status()
+            m = r.json()
+        except Exception as ex:
+            logging.warning(f"Vorschläge: Radarr-Lookup für TMDB {e['tmdb_id']} fehlgeschlagen: {ex}")
+            continue
+        termine = [_datum(m.get(k)) for k in ('digitalRelease', 'physicalRelease')]
+        if m.get('status') != 'released' and not any(t and t <= heute for t in termine):
+            e['status'] = 'unsicher'
+
+
 def _aktualitaet(jahr):
     """Faktor 1.0 für die letzten 10 Jahre, danach pro Jahr 3 % weniger, vor 1990 nur noch die Hälfte.
     Unbekanntes Jahr zählt wie 20 Jahre alt."""
-    from datetime import date
     if not jahr:
         return 0.7
     alter = date.today().year - jahr

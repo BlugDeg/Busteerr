@@ -76,11 +76,17 @@ def _poster(images):
     return None
 
 
+# Seerr MediaStatus → Anzeige-Status der Vorschlagskarten
+_SEERR_STATUS = {2: 'angefragt', 3: 'angefragt', 4: 'teilweise', 5: 'verfuegbar', 6: 'blockiert'}
+_SEERR_RANG = {'blockiert': 1, 'angefragt': 2, 'teilweise': 3, 'verfuegbar': 4}
+
+
 def _fetch_seerr_requesters(overseerr_url, api_key):
-    """Baut Maps {tmdbId: [Namen]} für Filme und Serien aus den Seerr-Anfragen."""
-    movies, series = {}, {}
+    """Baut Maps {tmdbId: [Namen]} für Filme und Serien aus den Seerr-Anfragen,
+    dazu {(media_type, tmdbId): status} (verfuegbar/teilweise/angefragt/blockiert) für die Vorschläge."""
+    movies, series, status = {}, {}, {}
     if not overseerr_url or not api_key:
-        return movies, series
+        return movies, series, status
     base = overseerr_url.rstrip('/')
     headers = {"X-Api-Key": api_key, "Accept": "application/json"}
     skip, take = 0, 100
@@ -110,11 +116,24 @@ def _fetch_seerr_requesters(overseerr_url, api_key):
             target.setdefault(int(tmdb_id), [])
             if name not in target[int(tmdb_id)]:
                 target[int(tmdb_id)].append(name)
+            # Status: abgelehnte Anfrage (3) zählt als blockiert, sonst der Medienstatus; der höchste gewinnt
+            st = 'blockiert' if req.get('status') == 3 else _SEERR_STATUS.get(media.get('status'))
+            k = ('movie' if req.get('type') == 'movie' else 'tv', int(tmdb_id))
+            if st and _SEERR_RANG[st] > _SEERR_RANG.get(status.get(k), 0):
+                status[k] = st
         page_info = payload.get('pageInfo', {})
         if skip + take >= page_info.get('results', 0):
             break
         skip += take
-    return movies, series
+    try:
+        r = requests.get(f"{base}/api/v1/blocklist", headers=headers, params={"take": 500}, timeout=15)
+        r.raise_for_status()
+        for b in r.json().get('results', []):
+            if b.get('tmdbId'):
+                status[('movie' if b.get('mediaType') == 'movie' else 'tv', int(b['tmdbId']))] = 'blockiert'
+    except (requests.RequestException, ValueError) as e:
+        logging.warning(f"Datenbank: Seerr-Blocklist nicht lesbar: {e}")
+    return movies, series, status
 
 
 def build_library(force=False):
@@ -158,7 +177,7 @@ def _build_library_uncached():
     s = {st.key: st.value for st in Setting.query.all()}
     # API-Aufrufe an Seerr gehen über die interne URL (LAN), die öffentliche bleibt für Links
     seerr_api_url = (s.get('overseerr_api_url') or '').strip() or s.get('overseerr_url')
-    movie_req, series_req = _fetch_seerr_requesters(seerr_api_url, s.get('overseerr_api_key'))
+    movie_req, series_req, seerr_status = _fetch_seerr_requesters(seerr_api_url, s.get('overseerr_api_key'))
 
     # --- FILME (nur vorhandene) ---
     movies = []
@@ -219,6 +238,7 @@ def _build_library_uncached():
         'movies': movies,
         'series': series,
         'generated_at': time.strftime('%d.%m.%Y %H:%M'),
+        'seerr_status': seerr_status,
     }
 
 def admin_required(f):
@@ -352,7 +372,9 @@ def datenbank():
 @main.route('/datenbank/vorschlaege.json')
 @login_required
 def vorschlaege_json():
-    """Fünf persönliche Vorschläge aus dem Plex-Verlauf des angemeldeten Benutzers (6 h Cache)."""
+    """Persönliche Vorschläge aus dem Plex-Verlauf des angemeldeten Benutzers (6 h Cache).
+    Der Seerr-Status (angefragt/verfügbar/blockiert) kommt aus dem Mediathek-Cache und wird
+    bei jedem Aufruf frisch überlagert, der Radarr-Status (offen/unsicher) steckt im Vorschlags-Cache."""
     from .vorschlaege import vorschlaege_fuer_user
     force = request.args.get('refresh') == '1'
     settings = {s.key: s.value for s in Setting.query.all()}
@@ -366,10 +388,12 @@ def vorschlaege_json():
     except Exception as ex:
         logging.warning(f"Vorschläge für {current_user.username} fehlgeschlagen: {ex}")
         return jsonify({'error': str(ex)}), 503
+    seerr_status = lib.get('seerr_status') or {}
     out = []
     for v in e['vorschlaege']:
         v = dict(v)
         v['link'] = f"{overseerr_url}/{v['media_type']}/{v['tmdb_id']}" if overseerr_url else None
+        v['status'] = seerr_status.get((v['media_type'], v['tmdb_id'])) or v.get('status') or 'offen'
         out.append(v)
     return jsonify({'vorschlaege': out, 'basis': e['basis'],
                     'stand': time.strftime('%d.%m.%Y %H:%M', time.localtime(e['ts']))})

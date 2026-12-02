@@ -227,6 +227,19 @@
         var daten = null, idx = 0;
         function esc(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]; }); }
         function typBadge(it, extra) { return it.media_type === 'tv' ? '<span class="badge bg-info text-dark ' + (extra||'') + '">Serie</span>' : '<span class="badge bg-success ' + (extra||'') + '">Film</span>'; }
+        // Status-Abzeichen wie in Seerr: oben rechts auf dem Poster
+        var STATUS = {
+            verfuegbar: ['bi-check-lg', 'Verfügbar in Plex'],
+            teilweise:  ['bi-check-lg', 'Teilweise verfügbar'],
+            angefragt:  ['bi-clock',    'Angefragt, noch nicht da'],
+            blockiert:  ['bi-x-lg',     'Blockiert oder abgelehnt'],
+            unsicher:   ['bi-question-lg', 'Noch nicht erschienen'],
+            offen:      ['bi-download', 'Noch nicht geladen, anfragbar']
+        };
+        function statusBadge(it, mitText) {
+            var st = STATUS[it.status] ? it.status : 'offen', d = STATUS[st];
+            return '<span class="vs-status vs-st-' + st + (mitText ? ' vs-st-text' : '') + '" title="' + d[1] + '"><i class="bi ' + d[0] + '"></i>' + (mitText ? ' ' + d[1] : '') + '</span>';
+        }
         function weilText(it) { return it.weil && it.weil.length ? 'Passend wie ' + esc(it.weil[0]) : ''; }
         function metaText(it) { return (it.year ? esc(it.year) : '') + (it.rating ? ' · ★ ' + esc(it.rating) : ''); }
 
@@ -239,7 +252,7 @@
             v.forEach(function (it) {
                 var img = it.poster ? '<img class="vs-poster" src="' + esc(it.poster) + '" alt="" loading="lazy" decoding="async">' : '<div class="vs-noposter"><i class="bi bi-image"></i></div>';
                 var a = it.link ? '<a class="vs-card" href="' + esc(it.link) + '" target="_blank" title="In Seerr öffnen und anfragen">' : '<div class="vs-card">';
-                html += a + '<div class="vs-img">' + img + typBadge(it, 'vs-typ') + '</div><div class="vs-text"><div class="vs-title">' + esc(it.title) + '</div><div class="vs-meta">' + metaText(it) + '</div><div class="vs-weil">' + weilText(it) + '</div></div>' + (it.link ? '</a>' : '</div>');
+                html += a + '<div class="vs-img">' + img + typBadge(it, 'vs-typ') + statusBadge(it, false) + '</div><div class="vs-text"><div class="vs-title">' + esc(it.title) + '</div><div class="vs-meta">' + metaText(it) + '</div><div class="vs-weil">' + weilText(it) + '</div></div>' + (it.link ? '</a>' : '</div>');
             });
             html += '</div>';
             if (daten.basis && daten.basis.length) {
@@ -254,7 +267,7 @@
             var it = v[idx];
             var img = it.poster ? '<img src="' + esc(it.poster) + '" alt="" decoding="async">' : '<div class="vs-noposter"><i class="bi bi-image"></i></div>';
             var cta = it.link ? '<a class="btn btn-success w-100 vs-cta" href="' + esc(it.link) + '" target="_blank"><i class="bi bi-box-arrow-up-right me-1"></i>In Seerr anfragen</a>' : '';
-            single.innerHTML = '<div class="vs-one">' + img + '<div class="d-flex align-items-center gap-2 mt-2">' + typBadge(it) + '<span class="vs-meta">' + metaText(it) + '</span></div><div class="vs-title">' + esc(it.title) + '</div><div class="vs-weil">' + weilText(it) + '</div>' + cta + '</div>';
+            single.innerHTML = '<div class="vs-one">' + img + '<div class="d-flex align-items-center gap-2 mt-2 flex-wrap">' + typBadge(it) + '<span class="vs-meta">' + metaText(it) + '</span>' + statusBadge(it, true) + '</div><div class="vs-title">' + esc(it.title) + '</div><div class="vs-weil">' + weilText(it) + '</div>' + cta + '</div>';
             pos.textContent = (idx + 1) + ' / ' + v.length;
         }
         function fehler(msg) {
@@ -295,6 +308,15 @@
     .vs-card .vs-poster { width: 100%; aspect-ratio: 2/3; object-fit: cover; background: #111; display: block; }
     .vs-card .vs-noposter { width: 100%; aspect-ratio: 2/3; display: flex; align-items: center; justify-content: center; color: #666; background: #111; }
     .vs-card .vs-typ { position: absolute; top: 4px; left: 4px; font-size: 0.58rem; padding: 2px 5px; }
+    .vs-status { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; font-size: 0.72rem; color: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.6); }
+    .vs-card .vs-status { position: absolute; top: 4px; right: 4px; }
+    .vs-status.vs-st-text { width: auto; height: auto; border-radius: 999px; padding: 2px 8px; font-size: 0.7rem; }
+    .vs-st-verfuegbar { background: #16a34a; }
+    .vs-st-teilweise { background: linear-gradient(90deg, #16a34a 50%, #3f3f46 50%); }
+    .vs-st-angefragt { background: #7c3aed; }
+    .vs-st-blockiert { background: #dc2626; }
+    .vs-st-unsicher { background: #52525b; }
+    .vs-st-offen { background: rgba(0,0,0,.6); color: rgba(255,255,255,.75); }
     .vs-card .vs-text { padding: 5px 6px 6px; }
     .vs-card .vs-title { font-size: 0.7rem; font-weight: 700; line-height: 1.15; color: #fff; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
     .vs-card .vs-meta { font-size: 0.64rem; color: rgba(255,255,255,0.6); margin-top: 2px; }
