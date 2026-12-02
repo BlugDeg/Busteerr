@@ -3,8 +3,8 @@
 
 {% block content %}
 <h2>📼 Der Videothekar</h2>
-<p class="text-muted">Prüft alle 30 Minuten hängende Radarr-Downloads: Passende werden automatisch importiert,
-falsch getaggte Releases („falsche Hülle") landen hier — gemeldet wird über BoxIT.</p>
+<p class="text-muted">Prüft alle 30 Minuten hängende Radarr- und Sonarr-Downloads: Passende werden automatisch importiert
+(Serien auch als Staffelpaket), falsch getaggte Releases („falsche Hülle") landen hier — gemeldet wird über BoxIT.</p>
 
 <form method="POST" action="{{ url_for('main.videothekar_scan_jetzt') }}" class="mb-4">
     <button class="btn btn-sm btn-outline-info"><i class="bi bi-arrow-repeat me-1"></i>Jetzt prüfen</button>
@@ -22,19 +22,24 @@ falsch getaggte Releases („falsche Hülle") landen hier — gemeldet wird übe
 <div class="card mb-3" style="background-color: rgba(40,30,30,0.7); border-left: 4px solid #dc3545;">
     <div class="card-body">
         <div class="mb-2">
+            {% set serie = (fall.medium or 'film') == 'serie' %}
+            <span class="badge {{ 'bg-info text-dark' if serie else 'bg-secondary' }} me-1">
+                <i class="bi {{ 'bi-tv' if serie else 'bi-film' }} me-1"></i>{{ 'Serie' if serie else 'Film' }}{% if fall.episoden %} {{ fall.episoden }}{% endif %}
+            </span>
             <span class="badge bg-danger me-2">
                 {% if fall.grund == 'mehrteiler' %}Mehrteiler-Paket
-                {%- elif fall.grund == 'unbekannt' %}Kein Film zugeordnet
+                {%- elif fall.grund == 'unbekannt' %}{{ 'Keine Serie zugeordnet' if serie else 'Kein Film zugeordnet' }}
                 {%- elif fall.grund == 'keine-datei' %}Keine Videodatei (defekt?)
                 {%- elif fall.grund == 'import-haenger' %}Import hängt
+                {%- elif fall.grund == 'episode-unklar' %}Folge nicht erkannt
                 {%- else %}Falsche Hülle{% endif %}
             </span>
             <small class="text-muted">{{ fall.created_at.strftime('%d.%m.%Y %H:%M') }}</small>
         </div>
         <div style="word-break: break-all;"><strong>Release:</strong> <code>{{ fall.release_title }}</code></div>
-        <div class="mt-1"><strong>Hülle sagt (Radarr):</strong>
+        <div class="mt-1"><strong>Hülle sagt ({{ 'Sonarr' if serie else 'Radarr' }}):</strong>
             {% if fall.radarr_movie_title %}<span class="text-danger">{{ fall.radarr_movie_title }}</span>
-            {% else %}<span class="text-muted">kein Film zugeordnet</span>{% endif %}
+            {% else %}<span class="text-muted">{{ 'keine Serie' if serie else 'kein Film' }} zugeordnet</span>{% endif %}
         </div>
         <div><strong>Vermutlich richtig:</strong>
             {% if fall.suggested_title %}<span class="text-success">{{ fall.suggested_title }} ({{ fall.suggested_year }})</span>
@@ -47,11 +52,25 @@ falsch getaggte Releases („falsche Hülle") landen hier — gemeldet wird übe
             <a href="https://radarr.it-en.ch/activity/queue" target="_blank" class="link-warning">Radarr → Aktivität</a>
             aufteilen (pro Datei ein Film).
         </div>
+        {% elif fall.grund == 'episode-unklar' %}
+        <div class="alert alert-warning mt-3 mb-2 py-2" style="background-color: rgba(60,50,20,0.6); color: #ffd;">
+            Sonarr erkennt für mindestens eine Datei keine Folge. Bitte in
+            <a href="https://sonarr.it-en.ch/activity/queue" target="_blank" class="link-warning">Sonarr → Aktivität</a>
+            per manuellem Import zuordnen oder hier verwerfen.
+        </div>
         {% endif %}
 
         <form method="POST" action="{{ url_for('main.videothekar_resolve', fall_id=fall.id) }}"
               class="d-flex flex-wrap gap-2 align-items-center mt-3">
-            {% if fall.grund != 'mehrteiler' %}
+            {% if serie and fall.grund != 'episode-unklar' %}
+            <input type="hidden" name="aktion" value="" class="aktion-feld">
+            <input type="text" name="series_id" class="form-control form-control-sm" style="max-width: 200px;"
+                   placeholder="Sonarr-Serien-ID" value="{{ fall.sonarr_series_id or '' }}"
+                   title="Zahl aus der Sonarr-Adresse der Serie (…/series/…) – die Serie muss in Sonarr existieren">
+            <button class="btn btn-sm btn-success" onclick="this.form.querySelector('.aktion-feld').value='zuordnen'; return confirm('Download in diese Sonarr-Serie importieren ({{ fall.episoden or 'Folgen laut Dateiname' }})?')">
+                <i class="bi bi-check2-circle me-1"></i>In diese Serie importieren
+            </button>
+            {% elif not serie and fall.grund != 'mehrteiler' %}
             <input type="hidden" name="aktion" value="" class="aktion-feld">
             <input type="text" name="tmdb_id" class="form-control form-control-sm" style="max-width: 160px;"
                    placeholder="TMDB-ID (optional)" value="{{ fall.suggested_tmdb_id or '' }}">
@@ -76,7 +95,7 @@ falsch getaggte Releases („falsche Hülle") landen hier — gemeldet wird übe
 <ul class="list-group">
     {% for fall in historie %}
     <li class="list-group-item d-flex justify-content-between align-items-center" style="word-break: break-all;">
-        <span><small>{{ fall.release_title }}</small></span>
+        <span><small><i class="bi {{ 'bi-tv' if (fall.medium or 'film') == 'serie' else 'bi-film' }} me-1 text-muted"></i>{{ fall.release_title }}{% if fall.episoden %} <span class="text-muted">{{ fall.episoden }}</span>{% endif %}</small></span>
         <span class="badge {{ 'bg-success' if fall.status == 'erledigt' else 'bg-secondary' }} rounded-pill ms-2">{{ fall.status }}</span>
     </li>
     {% endfor %}

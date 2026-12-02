@@ -51,6 +51,23 @@ class SQLAlchemyHandler(Handler):
         except Exception:
             pass # Wenn Logging fehlschlägt, darf die App nicht crashen
 
+def _ergaenze_fehlende_spalten():
+    """create_all() legt nur fehlende Tabellen an, keine neuen Spalten. Hier werden Spalten,
+    die im Modell stehen, aber in der SQLite-Datei fehlen, per ALTER TABLE ergänzt
+    (nur additiv, kein Flask-Migrate nötig)."""
+    from sqlalchemy import inspect, text
+    insp = inspect(db.engine)
+    for table in db.metadata.sorted_tables:
+        vorhanden = {c['name'] for c in insp.get_columns(table.name)}
+        for col in table.columns:
+            if col.name in vorhanden:
+                continue
+            typ = col.type.compile(db.engine.dialect)
+            db.session.execute(text(f'ALTER TABLE "{table.name}" ADD COLUMN "{col.name}" {typ}'))
+            logging.info(f"Datenbank: Spalte {table.name}.{col.name} ({typ}) ergänzt.")
+    db.session.commit()
+
+
 def create_app():
     app = Flask(__name__)
     
@@ -133,6 +150,7 @@ def create_app():
     # Datenbank erstellen
     with app.app_context():
         db.create_all()
+        _ergaenze_fehlende_spalten()
         
         # --- LOGGER AKTIVIEREN ---
         # Wir fügen unseren Handler zur App hinzu

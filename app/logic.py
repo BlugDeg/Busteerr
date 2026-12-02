@@ -15,7 +15,12 @@ from . import db
 from .events import record_event
 
 # ... (radarr_api_call BLEIBT UNVERÄNDERT) ...
-def radarr_api_call(method, endpoint, api_key, url_base, params=None, json_data=None):
+def sonarr_api_call(method, endpoint, api_key, url_base, params=None, json_data=None):
+    """Sonarr v3-API, gleiche Retry-Logik wie Radarr."""
+    return radarr_api_call(method, endpoint, api_key, url_base, params=params, json_data=json_data, dienst='Sonarr')
+
+
+def radarr_api_call(method, endpoint, api_key, url_base, params=None, json_data=None, dienst='Radarr'):
     base_url = f"{url_base.rstrip('/')}/api/v3"
     headers = {'X-Api-Key': api_key}
     verify_ssl = "https://127.0.0.1" not in base_url and "https://localhost" not in base_url
@@ -38,7 +43,7 @@ def radarr_api_call(method, endpoint, api_key, url_base, params=None, json_data=
             if is_locked and attempt < max_retries - 1:
                 time.sleep((attempt + 1) * 5)
                 continue
-            logging.error(f"Radarr API Fehler bei {endpoint}: {e}")
+            logging.error(f"{dienst} API Fehler bei {endpoint}: {e}")
             return None
 
 # ... (update_plex_collection BLEIBT UNVERÄNDERT - Nimm die Version vom letzten Mal!) ...
@@ -443,41 +448,177 @@ def _vt_auto_import(record, movie, api_key, url_base):
     return 'importiert'
 
 
+def _vt_rate_serie(release_title, api_key, url_base):
+    """Rät die vermutlich richtige Serie: Titel-Tokens vor der Staffel-/Episodenangabe -> Sonarr-Lookup."""
+    import re
+    tokens = _vt_clean(release_title)
+    titel_tokens = []
+    for t in tokens:
+        if re.fullmatch(r's\d{1,2}(e\d{1,3})?', t) or (len(t) == 4 and t.isdigit() and t[:2] in ('19', '20')):
+            break
+        if t in _VT_TAGS:
+            continue
+        titel_tokens.append(t)
+    if not titel_tokens:
+        return None
+    term = ' '.join(titel_tokens[:8])
+    res = sonarr_api_call('GET', '/series/lookup', api_key, url_base, params={'term': term}) or []
+    if not res:
+        return None
+    c = res[0]
+    return {'tvdbId': c.get('tvdbId'), 'title': c.get('title'), 'year': c.get('year')}
+
+
+def _vt_serien_anzeige(series):
+    """'Titel (Jahr)', ohne das Jahr zu verdoppeln, wenn Sonarr es schon im Titel führt."""
+    titel, jahr = series.get('title') or '', series.get('year')
+    if not jahr or titel.rstrip().endswith(f"({jahr})"):
+        return titel
+    return f"{titel} ({jahr})"
+
+
+def _vt_episoden_text(files):
+    """'S02E05' oder 'S08E01-E24' aus den ManualImport-Kandidaten."""
+    paare = sorted({(e.get('seasonNumber'), e.get('episodeNumber'))
+                    for f in files for e in (f.get('episodes') or [])
+                    if e.get('seasonNumber') is not None})
+    if not paare:
+        return None
+    staffeln = sorted({s for s, _ in paare})
+    if len(staffeln) == 1:
+        eps = [e for _, e in paare]
+        if len(eps) == 1:
+            return f"S{staffeln[0]:02d}E{eps[0]:02d}"
+        return f"S{staffeln[0]:02d}E{min(eps):02d}-E{max(eps):02d}"
+    return ', '.join(f"S{s:02d}" for s in staffeln)
+
+
+def _vt_sonarr_kandidaten(download_id, api_key, url_base):
+    """ManualImport-Kandidaten eines Downloads (Sonarr erkennt Serie, Staffel und Episode aus dem Dateinamen).
+    Gibt (dateien, grund) zurück: grund ist None, wenn alle Dateien importierbar sind."""
+    items = sonarr_api_call('GET', '/manualimport', api_key, url_base,
+                            params={'downloadId': download_id, 'filterExistingFiles': 'false'}) or []
+    files = []
+    for i in items:
+        rel = (i.get('relativePath') or '')
+        if 'sample' in rel.lower() or (i.get('size') or 0) < 5e7:   # Sitcom-Folgen sind klein: 50 MB reichen
+            continue
+        files.append(i)
+    if not files:
+        return [], 'keine-datei'
+    if any(not (f.get('episodes') or []) for f in files):
+        return files, 'episode-unklar'   # Sonarr konnte eine Datei keiner Folge zuordnen -> Mensch gefragt
+    return files, None
+
+
+def _vt_auto_import_serie(record, series, api_key, url_base):
+    """Importiert einen hängenden, aber titel-verifizierten Serien-Download (auch Staffelpakete)."""
+    files, grund = _vt_sonarr_kandidaten(record['downloadId'], api_key, url_base)
+    if grund:
+        return grund, _vt_episoden_text(files)
+    payload = [{'path': f['path'], 'seriesId': series['id'],
+                'episodeIds': [e['id'] for e in f['episodes']],
+                'quality': f['quality'],
+                'languages': f.get('languages') or [{'id': 4, 'name': 'German'}],
+                'releaseGroup': f.get('releaseGroup'),
+                'downloadId': record['downloadId']} for f in files]
+    sonarr_api_call('POST', '/command', api_key, url_base,
+                    json_data={'name': 'ManualImport', 'files': payload, 'importMode': 'move'})
+    eps = _vt_episoden_text(files)
+    logging.info(f"📼 Videothekar: Serien-Import automatisch gelöst -> '{series['title']}' {eps} ({record.get('title','')[:60]})")
+    return 'importiert', eps
+
+
 # Zählt Auto-Import-Versuche pro Download (In-Memory; Reset bei Neustart ist ok).
 # Verhindert, dass ein fehlschlagender Import alle 30 Min endlos neu angestossen wird.
 _vt_import_versuche = {}
 
 
+def _vt_fall_melden(did, rel, grund, medium, verlinkt_id, verlinkt_titel, vermutung, episoden, fall_alt):
+    """Legt einen Fall an (oder öffnet einen erledigten neu) und meldet ihn einmalig an BoxIT."""
+    if fall_alt:
+        fall = fall_alt          # erledigter Fall, Download hängt aber wieder/noch -> neu öffnen
+        fall.status = 'offen'
+        fall.resolved_at = None
+    else:
+        fall = VideothekarFall(download_id=did, release_title=rel)
+        db.session.add(fall)
+    fall_neu = fall_alt is None
+    fall.grund = grund
+    fall.medium = medium
+    fall.radarr_movie_id = verlinkt_id if medium == 'film' else None
+    fall.sonarr_series_id = verlinkt_id if medium == 'serie' else None
+    fall.radarr_movie_title = verlinkt_titel
+    fall.episoden = episoden
+    fall.suggested_tmdb_id = vermutung.get('tmdbId')
+    fall.suggested_title = vermutung.get('title')
+    fall.suggested_year = vermutung.get('year')
+    db.session.commit()
+
+    was = 'Film' if medium == 'film' else 'Serie'
+    falsch = fall.radarr_movie_title or f'keine {was} zugeordnet'
+    richtig = f"{fall.suggested_title} ({fall.suggested_year})" if fall.suggested_title else 'unbekannt'
+    if grund == 'mehrteiler':
+        titel = "📼 Videothekar: Mehrteiler-Paket"
+        text = f"{rel}\nEnthält mehrere Filme — bitte manuell zuordnen."
+    elif grund == 'keine-datei':
+        titel = "📼 Videothekar: Download ohne Videodatei"
+        text = f"{rel}\nVermutlich defekt (z.B. nur Reparatur-RAR) — am besten verwerfen."
+    elif grund == 'import-haenger':
+        titel = "📼 Videothekar: Import hängt"
+        text = f"{rel}\nAuto-Import schlug mehrfach fehl — bitte manuell prüfen."
+    elif grund == 'episode-unklar':
+        titel = "📼 Videothekar: Folge nicht erkannt"
+        text = f"{rel}\nSonarr kann mindestens eine Datei keiner Folge zuordnen — bitte in Sonarr prüfen."
+    else:
+        titel = "📼 Videothekar: falsche Hülle!"
+        text = f"{rel}\nVerlinkt mit: {falsch}\nVermutlich richtig: {richtig}"
+    if fall_neu:
+        record_event('videothekar.fall', titel.replace('📼 ', ''), text.replace('\n', ' · '),
+                     data={'fall_id': fall.id, 'grund': grund, 'medium': medium, 'release': rel,
+                           'falsch': falsch, 'richtig': richtig, 'episoden': episoden})
+    logging.warning(f"📼 Videothekar-Fall ({medium}, {grund}): '{rel}' | verlinkt: {falsch} | Vermutung: {richtig}")
+
+
 def videothekar_scan():
-    """Der Rundgang des Videothekars durch die Radarr-Warteschlange."""
+    """Der Rundgang des Videothekars durch die Radarr- und die Sonarr-Warteschlange."""
     settings = {s.key: s.value for s in Setting.query.all()}
-    RADARR_URL = settings.get('radarr_url')
-    RADARR_API_KEY = settings.get('radarr_api_key')
-    if not RADARR_URL or not RADARR_API_KEY:
-        return
+    RADARR_URL, RADARR_KEY = settings.get('radarr_url'), settings.get('radarr_api_key')
+    SONARR_URL, SONARR_KEY = settings.get('sonarr_url'), settings.get('sonarr_api_key')
 
-    queue = radarr_api_call('GET', '/queue', RADARR_API_KEY, RADARR_URL,
+    radarr_records = sonarr_records = None
+    if RADARR_URL and RADARR_KEY:
+        q = radarr_api_call('GET', '/queue', RADARR_KEY, RADARR_URL,
                             params={'pageSize': 200, 'includeUnknownMovieItems': 'true'})
-    if queue is None:
-        return  # Radarr nicht erreichbar -> nichts schliessen, nichts melden
-    records = queue.get('records', [])
+        radarr_records = q.get('records', []) if q is not None else None   # None = nicht erreichbar
+    if SONARR_URL and SONARR_KEY:
+        q = sonarr_api_call('GET', '/queue', SONARR_KEY, SONARR_URL,
+                            params={'pageSize': 200, 'includeUnknownSeriesItems': 'true'})
+        sonarr_records = q.get('records', []) if q is not None else None
+    if radarr_records is None and sonarr_records is None:
+        return  # nichts erreichbar -> nichts schliessen, nichts melden
 
-    # Fälle schliessen und Versuchszähler aufräumen, wenn der Download weg ist
-    aktive_ids = {r.get('downloadId') for r in records}
+    # Fälle schliessen und Versuchszähler aufräumen, wenn der Download weg ist.
+    # Nur für das Medium, dessen Dienst geantwortet hat (sonst würde ein Radarr-Ausfall Serien-Fälle schliessen).
+    aktive = {'film': {r.get('downloadId') for r in (radarr_records or [])},
+              'serie': {r.get('downloadId') for r in (sonarr_records or [])}}
+    erreichbar = {'film': radarr_records is not None, 'serie': sonarr_records is not None}
     for fall in VideothekarFall.query.filter_by(status='offen').all():
-        if fall.download_id not in aktive_ids:
+        m = fall.medium or 'film'
+        if erreichbar[m] and fall.download_id not in aktive[m]:
             fall.status = 'erledigt'
             fall.resolved_at = datetime.utcnow()
+    alle_aktiven = aktive['film'] | aktive['serie']
     for did in list(_vt_import_versuche):
-        if did not in aktive_ids:
+        if did not in alle_aktiven:
             _vt_import_versuche.pop(did, None)
     db.session.commit()
 
-    for r in records:
+    # ---------------- FILME (Radarr) ----------------
+    for r in (radarr_records or []):
         if r.get('trackedDownloadState') != 'importBlocked':
             continue
-        did = r.get('downloadId')
-        rel = r.get('title', '')
+        did, rel = r.get('downloadId'), r.get('title', '')
         if not did:
             continue
         fall_alt = VideothekarFall.query.filter_by(download_id=did).first()
@@ -486,7 +627,7 @@ def videothekar_scan():
 
         movie = None
         if r.get('movieId'):
-            movie = radarr_api_call('GET', f"/movie/{r['movieId']}", RADARR_API_KEY, RADARR_URL)
+            movie = radarr_api_call('GET', f"/movie/{r['movieId']}", RADARR_KEY, RADARR_URL)
             if movie is None:
                 continue  # transienter Radarr-Fehler -> nächster Rundgang
 
@@ -495,7 +636,7 @@ def videothekar_scan():
             if versuche >= 2:
                 grund = 'import-haenger'  # Import ging mehrfach nicht durch -> Mensch gefragt
             else:
-                ergebnis = _vt_auto_import(r, movie, RADARR_API_KEY, RADARR_URL)
+                ergebnis = _vt_auto_import(r, movie, RADARR_KEY, RADARR_URL)
                 if ergebnis == 'importiert':
                     _vt_import_versuche[did] = versuche + 1
                     continue
@@ -505,38 +646,47 @@ def videothekar_scan():
         else:
             grund = 'unbekannt'
 
-        vermutung = _vt_rate_film(rel, RADARR_API_KEY, RADARR_URL) or {}
-        if fall_alt:
-            fall = fall_alt          # erledigter Fall, Download hängt aber wieder/noch -> neu öffnen
-            fall.status = 'offen'
-            fall.resolved_at = None
-        else:
-            fall = VideothekarFall(download_id=did, release_title=rel)
-            db.session.add(fall)
-        fall_neu = fall_alt is None
-        fall.grund = grund
-        fall.radarr_movie_id = movie['id'] if movie else None
-        fall.radarr_movie_title = f"{movie['title']} ({movie.get('year')})" if movie else None
-        fall.suggested_tmdb_id = vermutung.get('tmdbId')
-        fall.suggested_title = vermutung.get('title')
-        fall.suggested_year = vermutung.get('year')
-        db.session.commit()
+        vermutung = _vt_rate_film(rel, RADARR_KEY, RADARR_URL) or {}
+        _vt_fall_melden(did, rel, grund, 'film', movie['id'] if movie else None,
+                        f"{movie['title']} ({movie.get('year')})" if movie else None,
+                        vermutung, None, fall_alt)
 
-        falsch = fall.radarr_movie_title or 'kein Film zugeordnet'
-        richtig = f"{fall.suggested_title} ({fall.suggested_year})" if fall.suggested_title else 'unbekannt'
-        if grund == 'mehrteiler':
-            titel = "📼 Videothekar: Mehrteiler-Paket"
-            text = f"{rel}\nEnthält mehrere Filme — bitte manuell zuordnen."
-        elif grund == 'keine-datei':
-            titel = "📼 Videothekar: Download ohne Videodatei"
-            text = f"{rel}\nVermutlich defekt (z.B. nur Reparatur-RAR) — am besten verwerfen."
-        elif grund == 'import-haenger':
-            titel = "📼 Videothekar: Import hängt"
-            text = f"{rel}\nAuto-Import schlug mehrfach fehl — bitte manuell prüfen."
+    # ---------------- SERIEN (Sonarr) ----------------
+    for r in (sonarr_records or []):
+        if r.get('trackedDownloadState') != 'importBlocked':
+            continue
+        did, rel = r.get('downloadId'), r.get('title', '')
+        if not did:
+            continue
+        fall_alt = VideothekarFall.query.filter_by(download_id=did).first()
+        if fall_alt and fall_alt.status == 'offen':
+            continue
+
+        series = None
+        if r.get('seriesId'):
+            series = sonarr_api_call('GET', f"/series/{r['seriesId']}", SONARR_KEY, SONARR_URL)
+            if series is None:
+                continue
+
+        episoden = None
+        if series and _vt_title_passt(rel, series):
+            versuche = _vt_import_versuche.get(did, 0)
+            if versuche >= 2:
+                grund = 'import-haenger'
+                files, _ = _vt_sonarr_kandidaten(did, SONARR_KEY, SONARR_URL)
+                episoden = _vt_episoden_text(files)
+            else:
+                ergebnis, episoden = _vt_auto_import_serie(r, series, SONARR_KEY, SONARR_URL)
+                if ergebnis == 'importiert':
+                    _vt_import_versuche[did] = versuche + 1
+                    continue
+                grund = ergebnis  # 'keine-datei' oder 'episode-unklar'
         else:
-            titel = "📼 Videothekar: falsche Hülle!"
-            text = f"{rel}\nVerlinkt mit: {falsch}\nVermutlich richtig: {richtig}"
-        if fall_neu:
-            record_event('videothekar.fall', titel.replace('📼 ', ''), text.replace('\n', ' · '),
-                         data={'fall_id': fall.id, 'grund': grund, 'release': rel, 'falsch': falsch, 'richtig': richtig})
-        logging.warning(f"📼 Videothekar-Fall ({grund}): '{rel}' | verlinkt: {falsch} | Vermutung: {richtig}")
+            grund = 'falsch-tag' if series else 'unbekannt'
+            files, _ = _vt_sonarr_kandidaten(did, SONARR_KEY, SONARR_URL)
+            episoden = _vt_episoden_text(files)
+
+        vermutung = _vt_rate_serie(rel, SONARR_KEY, SONARR_URL) or {}
+        _vt_fall_melden(did, rel, grund, 'serie', series['id'] if series else None,
+                        _vt_serien_anzeige(series) if series else None,
+                        vermutung, episoden, fall_alt)

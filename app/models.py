@@ -76,3 +76,7 @@ class VideothekarFall(db.Model):
     suggested_year = db.Column(db.Integer)
     status = db.Column(db.String(12), default='offen')   # offen | erledigt | verworfen
     resolved_at = db.Column(db.DateTime)
+    # Seit 2026-12-02 auch Serien (Sonarr): medium 'film' | 'serie'
+    medium = db.Column(db.String(8), default='film')
+    sonarr_series_id = db.Column(db.Integer)         # verlinkte Serie (bei medium='serie')
+    episoden = db.Column(db.String(120))             # z. B. 'S02E05' oder 'S08E01-E24'

@@ -56,6 +56,7 @@ def _fall_dict(f):
         'radarr_movie_id': f.radarr_movie_id, 'radarr_movie_title': f.radarr_movie_title,
         'suggested_tmdb_id': f.suggested_tmdb_id, 'suggested_title': f.suggested_title,
         'suggested_year': f.suggested_year, 'resolved_at': _ms_utc(f.resolved_at),
+        'medium': f.medium or 'film', 'sonarr_series_id': f.sonarr_series_id, 'episoden': f.episoden,
     }
 
 

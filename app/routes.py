@@ -705,6 +705,9 @@ def videothekar_resolve(fall_id):
     RADARR_URL = settings.get('radarr_url')
     KEY = settings.get('radarr_api_key')
 
+    if (fall.medium or 'film') == 'serie':
+        return _videothekar_resolve_serie(fall, aktion, settings)
+
     if aktion == 'zuordnen':
         try:
             tmdb_id = int(request.form.get('tmdb_id') or fall.suggested_tmdb_id or 0)
@@ -762,6 +765,66 @@ def videothekar_resolve(fall_id):
                                 params={'removeFromClient': 'true', 'blocklist': 'true', 'skipRedownload': 'false'})
         fall.status = 'verworfen'
         logging.info(f"📼 Videothekar: '{fall.release_title[:60]}' verworfen + blockgelistet ({current_user.username}).")
+        flash("Release verworfen, blockgelistet und Ersatz-Suche angestossen.", "info")
+    else:
+        flash("Unbekannte Aktion.", "danger")
+        return redirect(url_for('main.videothekar'))
+
+    fall.resolved_at = datetime.utcnow()
+    db.session.commit()
+    return redirect(url_for('main.videothekar'))
+
+
+def _videothekar_resolve_serie(fall, aktion, settings):
+    """Serien-Fall: Zuordnen importiert den Download in eine bestehende Sonarr-Serie, Verwerfen blocklistet."""
+    from datetime import datetime
+    from .logic import sonarr_api_call, _vt_sonarr_kandidaten, _vt_episoden_text
+    URL, KEY = settings.get('sonarr_url'), settings.get('sonarr_api_key')
+    if not URL or not KEY:
+        flash("Sonarr ist nicht konfiguriert.", "danger")
+        return redirect(url_for('main.videothekar'))
+
+    if aktion == 'zuordnen':
+        try:
+            series_id = int(request.form.get('series_id') or fall.sonarr_series_id or 0)
+        except (ValueError, TypeError):
+            series_id = 0
+        if not series_id:
+            flash("Keine Zielserie angegeben (Sonarr-Serien-ID aus der Adresszeile von Sonarr).", "danger")
+            return redirect(url_for('main.videothekar'))
+        series = sonarr_api_call('GET', f"/series/{series_id}", KEY, URL)
+        if not series:
+            flash(f"Serie {series_id} gibt es in Sonarr nicht. Serie zuerst in Sonarr oder Seerr anlegen.", "danger")
+            return redirect(url_for('main.videothekar'))
+        files, grund = _vt_sonarr_kandidaten(fall.download_id, KEY, URL)
+        if grund == 'keine-datei':
+            flash("Keine importierbare Videodatei im Download gefunden.", "warning")
+            return redirect(url_for('main.videothekar'))
+        if grund == 'episode-unklar':
+            flash("Sonarr erkennt für mindestens eine Datei keine Folge. Bitte in Sonarr → Aktivität → Manueller Import zuordnen.", "warning")
+            return redirect(url_for('main.videothekar'))
+        payload = [{'path': f['path'], 'seriesId': series['id'],
+                    'episodeIds': [e['id'] for e in f['episodes']],
+                    'quality': f['quality'],
+                    'languages': f.get('languages') or [{'id': 4, 'name': 'German'}],
+                    'releaseGroup': f.get('releaseGroup'),
+                    'downloadId': fall.download_id} for f in files]
+        sonarr_api_call('POST', '/command', KEY, URL,
+                        json_data={'name': 'ManualImport', 'files': payload, 'importMode': 'move'})
+        fall.status = 'erledigt'
+        fall.episoden = _vt_episoden_text(files)
+        logging.info(f"📼 Videothekar: '{fall.release_title[:60]}' von '{current_user.username}' zu Serie '{series.get('title')}' {fall.episoden} zugeordnet.")
+        flash(f"Import gestartet → {series.get('title')} ({series.get('year')}) {fall.episoden or ''}", "success")
+
+    elif aktion == 'verwerfen':
+        queue = sonarr_api_call('GET', '/queue', KEY, URL,
+                                params={'pageSize': 200, 'includeUnknownSeriesItems': 'true'}) or {}
+        for r in queue.get('records', []):
+            if r.get('downloadId') == fall.download_id:
+                sonarr_api_call('DELETE', f"/queue/{r['id']}", KEY, URL,
+                                params={'removeFromClient': 'true', 'blocklist': 'true', 'skipRedownload': 'false'})
+        fall.status = 'verworfen'
+        logging.info(f"📼 Videothekar: Serien-Release '{fall.release_title[:60]}' verworfen + blockgelistet ({current_user.username}).")
         flash("Release verworfen, blockgelistet und Ersatz-Suche angestossen.", "info")
     else:
         flash("Unbekannte Aktion.", "danger")
