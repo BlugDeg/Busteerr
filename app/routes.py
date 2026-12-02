@@ -349,6 +349,32 @@ def datenbank():
                            me=me, watched_map=watched_map, storage=get_storage_info())
 
 
+@main.route('/datenbank/vorschlaege.json')
+@login_required
+def vorschlaege_json():
+    """Fünf persönliche Vorschläge aus dem Plex-Verlauf des angemeldeten Benutzers (6 h Cache)."""
+    from .vorschlaege import vorschlaege_fuer_user
+    force = request.args.get('refresh') == '1'
+    settings = {s.key: s.value for s in Setting.query.all()}
+    lib = _library_cache.get('data') or {}
+    bekannt = {('movie', m['tmdb_id']) for m in lib.get('movies', []) if m.get('tmdb_id')}
+    bekannt |= {('tv', sh['tmdb_id']) for sh in lib.get('series', []) if sh.get('tmdb_id')}
+    watched = {(w.media_type, w.tmdb_id) for w in Watched.query.filter_by(user_id=current_user.id).all()}
+    overseerr_url = (settings.get('overseerr_url') or '').rstrip('/')
+    try:
+        e = vorschlaege_fuer_user(current_user, settings, bekannt, watched, force=force)
+    except Exception as ex:
+        logging.warning(f"Vorschläge für {current_user.username} fehlgeschlagen: {ex}")
+        return jsonify({'error': str(ex)}), 503
+    out = []
+    for v in e['vorschlaege']:
+        v = dict(v)
+        v['link'] = f"{overseerr_url}/{v['media_type']}/{v['tmdb_id']}" if overseerr_url else None
+        out.append(v)
+    return jsonify({'vorschlaege': out, 'basis': e['basis'],
+                    'stand': time.strftime('%d.%m.%Y %H:%M', time.localtime(e['ts']))})
+
+
 @main.route('/datenbank/gesehen')
 @login_required
 @admin_required
