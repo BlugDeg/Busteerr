@@ -73,6 +73,11 @@
                                 {{ form.overseerr_api_key.label(class="form-label text-light") }}
                                 {{ form.overseerr_api_key(class="form-control") }}
                             </div>
+                            <div class="mb-3">
+                                {{ form.overseerr_api_url.label(class="form-label text-light") }}
+                                {{ form.overseerr_api_url(class="form-control") }}
+                                <div class="form-text text-secondary">Leer = Overseerr URL oben. Die Mediathek fragt Seerr dann direkt im Heimnetz ab statt über Cloudflare.</div>
+                            </div>
                         </div>
                     </div>
                 </div>

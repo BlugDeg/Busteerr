@@ -20,7 +20,7 @@
              {% if kann_markieren %}data-tmdb="{{ item.tmdb_id }}" data-mtype="{{ mtype }}"{% endif %}>
             <div class="poster-wrapper bg-dark">
                 {% if item.poster %}
-                    <img src="{{ item.poster }}" alt="{{ item.title }}" loading="lazy">
+                    <img src="{{ item.poster }}" alt="{{ item.title }}" loading="lazy" decoding="async" class="poster-img">
                 {% else %}
                     <div class="no-poster"><i class="bi bi-image"></i><span>{{ item.title }}</span></div>
                 {% endif %}
@@ -166,8 +166,16 @@
 
 <style>
     .db-card { border-radius: 8px; overflow: hidden; box-shadow: 0 4px 10px rgba(0,0,0,0.3); transition: transform 0.2s ease; }
-    .poster-wrapper { position: relative; padding-top: 150%; overflow: hidden; }
-    .poster-wrapper img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; }
+    .poster-wrapper { position: relative; padding-top: 150%; overflow: hidden;
+        /* Platzhalter: dezenter Schimmer, bis das Poster da ist */
+        background: linear-gradient(110deg, #1f2937 30%, #2b3647 50%, #1f2937 70%);
+        background-size: 200% 100%; animation: poster-shimmer 1.6s linear infinite; }
+    @keyframes poster-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+    .poster-wrapper.poster-done { animation: none; background: #111827; }
+    .poster-wrapper img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover;
+        opacity: 0; transition: opacity .35s ease; }
+    .poster-wrapper img.is-loaded { opacity: 1; }
+    @media (prefers-reduced-motion: reduce) { .poster-wrapper { animation: none; } .poster-wrapper img { transition: none; } }
     .no-poster { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: #4b5563; padding: 10px; text-align: center; }
     .no-poster i { font-size: 2rem; }
     .no-poster span { font-size: 0.75rem; color: #9ca3af; }
@@ -182,7 +190,7 @@
 
     @media (min-width: 992px) {
         .db-card:hover { transform: translateY(-5px); box-shadow: 0 10px 30px rgba(34,197,94,0.2); }
-        .poster-wrapper img { transition: transform 0.5s ease; }
+        .poster-wrapper img { transition: opacity .35s ease, transform 0.5s ease; }
         .db-card:hover .poster-wrapper img { transform: scale(1.05); }
     }
     .nav-pills .nav-link { color: #e5e7eb; background: rgba(0,0,0,0.3); border: 1px solid var(--glass-border); }
@@ -246,6 +254,44 @@
 </style>
 
 <script>
+// --- Poster nach und nach einblenden, bei Ladefehlern mit Wartezeit erneut versuchen ---
+// Die Seite steht sofort mit Platzhalter-Kacheln; Bilder kommen, sobald sie da sind.
+(function () {
+    const RETRY_DELAYS = [2000, 5000, 12000, 30000];   // ms, bei langsamer Leitung oder TMDB-Schluckauf
+    function markDone(img) {
+        img.classList.add('is-loaded');
+        const w = img.closest('.poster-wrapper');
+        if (w) w.classList.add('poster-done');
+    }
+    function retry(img) {
+        const n = Number(img.dataset.retry || 0);
+        if (n >= RETRY_DELAYS.length) {
+            // Aufgeben: Platzhalter mit Titel statt kaputtem Bild
+            const w = img.closest('.poster-wrapper');
+            if (w) {
+                w.classList.add('poster-done');
+                const fb = document.createElement('div');
+                fb.className = 'no-poster';
+                fb.innerHTML = '<i class="bi bi-image"></i><span></span>';
+                fb.querySelector('span').textContent = img.alt || '';
+                img.replaceWith(fb);
+            }
+            return;
+        }
+        img.dataset.retry = n + 1;
+        const src = img.dataset.src || img.getAttribute('src').split('?')[0];
+        img.dataset.src = src;
+        setTimeout(function () { img.src = src + '?r=' + (n + 1); }, RETRY_DELAYS[n]);
+    }
+    document.querySelectorAll('img.poster-img').forEach(function (img) {
+        if (img.complete && img.naturalWidth > 0) { markDone(img); return; }
+        img.addEventListener('load', function () { markDone(img); });
+        img.addEventListener('error', function () { retry(img); });
+        // Bild war schon fertig geladen, aber kaputt (z. B. offline gestartet)
+        if (img.complete && img.naturalWidth === 0 && img.getAttribute('src')) retry(img);
+    });
+})();
+
 (function () {
     const search = document.getElementById('dbSearch');
     const noResults = document.getElementById('noResults');

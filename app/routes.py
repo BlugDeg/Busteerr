@@ -17,9 +17,15 @@ from .events import record_event
 
 main = Blueprint('main', __name__)
 
-# --- DATENBANK-TAB: einfacher In-Memory-Cache (10 Min) ---
+# --- DATENBANK-TAB: In-Memory-Cache ---
+# Ein Scheduler-Job (siehe __init__.py) erneuert den Cache alle 10 Minuten im Hintergrund,
+# damit kein Seitenaufruf auf Radarr/Sonarr/Seerr warten muss. Scheitert ein Abruf, bleibt
+# der letzte gute Stand stehen. Nur wenn der Job länger als 30 Minuten nichts geliefert hat
+# (oder beim allerersten Aufruf), wird synchron im Request aufgebaut.
 _library_cache = {"data": None, "ts": 0}
-_LIBRARY_TTL = 600  # Sekunden
+_LIBRARY_TTL = 600          # Sekunden, Intervall des Hintergrund-Jobs
+_LIBRARY_MAX_AGE = 1800     # Sekunden, danach synchroner Neuaufbau als Notnagel
+_library_lock = threading.Lock()
 
 
 def _arr_get(url_base, api_key, endpoint, timeout=15):
@@ -64,7 +70,9 @@ def _poster(images):
     """Sucht die Poster-URL (remoteUrl) aus einer Arr-Images-Liste."""
     for img in (images or []):
         if img.get('coverType') == 'poster' and img.get('remoteUrl'):
-            return img['remoteUrl']
+            # Radarr/Sonarr liefern TMDB-Poster in Originalgrösse (1 bis 2 MB pro Bild).
+            # Für Kacheln reichen 342 px Breite (35 bis 50 KB), das lädt 30-mal schneller.
+            return img['remoteUrl'].replace('/t/p/original/', '/t/p/w342/')
     return None
 
 
@@ -110,18 +118,53 @@ def _fetch_seerr_requesters(overseerr_url, api_key):
 
 
 def build_library(force=False):
-    """Holt Filme (Radarr) + Serien (Sonarr) inkl. Anfrage-Zuordnung. Gecacht."""
-    now = time.time()
-    if not force and _library_cache["data"] and (now - _library_cache["ts"] < _LIBRARY_TTL):
-        return _library_cache["data"]
+    """Liefert Filme (Radarr) + Serien (Sonarr) inkl. Anfrage-Zuordnung aus dem Cache.
 
+    force=True baut neu auf (Hintergrund-Job, Knopf „Daten neu laden“). Bei Fehlern von
+    Radarr/Sonarr bleibt der letzte gute Stand erhalten statt einer leeren Mediathek.
+    """
+    now = time.time()
+    cached = _library_cache["data"]
+    if not force and cached and (now - _library_cache["ts"] < _LIBRARY_MAX_AGE):
+        return cached
+    if not _library_lock.acquire(blocking=cached is None):
+        # Ein anderer Thread baut gerade auf -> bisherigen Stand liefern
+        return cached
+    try:
+        data = _build_library_uncached()
+        if data is None:
+            if cached:
+                logging.warning("Mediathek: Neuaufbau fehlgeschlagen, alter Stand bleibt.")
+                return cached
+            data = {'movies': [], 'series': [], 'generated_at': '-'}
+        _library_cache["data"] = data
+        _library_cache["ts"] = time.time()
+        return data
+    finally:
+        _library_lock.release()
+
+
+def refresh_library_cache():
+    """Vom Scheduler alle 10 Minuten aufgerufen: Cache im Hintergrund erneuern."""
+    t0 = time.time()
+    build_library(force=True)
+    dauer = time.time() - t0
+    if dauer > 10:
+        logging.warning(f"Mediathek: Hintergrund-Aufbau dauerte {dauer:.1f} s")
+
+
+def _build_library_uncached():
+    """Holt alles frisch. Gibt None zurück, wenn Radarr oder Sonarr nicht geantwortet hat."""
     s = {st.key: st.value for st in Setting.query.all()}
-    movie_req, series_req = _fetch_seerr_requesters(
-        s.get('overseerr_url'), s.get('overseerr_api_key'))
+    # API-Aufrufe an Seerr gehen über die interne URL (LAN), die öffentliche bleibt für Links
+    seerr_api_url = (s.get('overseerr_api_url') or '').strip() or s.get('overseerr_url')
+    movie_req, series_req = _fetch_seerr_requesters(seerr_api_url, s.get('overseerr_api_key'))
 
     # --- FILME (nur vorhandene) ---
     movies = []
-    raw_movies = _arr_get(s.get('radarr_url'), s.get('radarr_api_key'), '/movie') or []
+    raw_movies = _arr_get(s.get('radarr_url'), s.get('radarr_api_key'), '/movie')
+    if raw_movies is None:
+        return None
     for m in raw_movies:
         if not m.get('hasFile'):
             continue
@@ -142,7 +185,9 @@ def build_library(force=False):
 
     # --- SERIEN (mind. 1 Folge vorhanden) ---
     series = []
-    raw_series = _arr_get(s.get('sonarr_url'), s.get('sonarr_api_key'), '/series') or []
+    raw_series = _arr_get(s.get('sonarr_url'), s.get('sonarr_api_key'), '/series')
+    if raw_series is None:
+        return None
     for sh in raw_series:
         stats = sh.get('statistics', {})
         if stats.get('episodeFileCount', 0) <= 0:
@@ -164,14 +209,11 @@ def build_library(force=False):
         })
     series.sort(key=lambda x: (x['title'] or '').lower())
 
-    data = {
+    return {
         'movies': movies,
         'series': series,
         'generated_at': time.strftime('%d.%m.%Y %H:%M'),
     }
-    _library_cache["data"] = data
-    _library_cache["ts"] = now
-    return data
 
 def admin_required(f):
     @wraps(f)

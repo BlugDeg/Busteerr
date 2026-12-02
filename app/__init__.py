@@ -182,7 +182,25 @@ def create_app():
             replace_existing=True
         )
 
+        # --- MEDIATHEK-CACHE: alle 10 Min im Hintergrund erneuern, Seite wartet nie auf Radarr ---
+        def scheduled_library_refresh():
+            with app.app_context():
+                from .routes import refresh_library_cache
+                try:
+                    refresh_library_cache()
+                except Exception as e:
+                    logging.error(f"Mediathek-Cache Fehler: {e}")
+
+        scheduler.add_job(
+            func=scheduled_library_refresh,
+            trigger='interval',
+            minutes=10,
+            next_run_time=datetime.now() + timedelta(seconds=20),
+            id='library_refresh',
+            replace_existing=True
+        )
+
         scheduler.start()
-        app.logger.info("Scheduler aktiv: Rotation So 23:00, Videothekar alle 30 Min (Europe/Zurich)")
+        app.logger.info("Scheduler aktiv: Rotation So 23:00, Videothekar alle 30 Min, Mediathek-Cache alle 10 Min (Europe/Zurich)")
 
     return app
