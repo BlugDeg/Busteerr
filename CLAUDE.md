@@ -16,6 +16,8 @@ bash /opt/busteerr/build.sh           # Docker-Build + Container-Neustart (~1 Mi
 docker logs busteerr --tail 20        # Start prüfen (Scheduler-Zeile muss erscheinen)
 ```
 
+Repository: https://github.com/BlugDeg/Busteerr (**öffentlich**, Branch `main`), `/opt/busteerr` ist die Arbeitskopie. Nach dem Deploy committen und pushen (`git add -A && git commit -m "…" && git push`, Deploy-Key des Benutzers `pi`). Nie Secrets committen: `SECRET_KEY` und `TZ` liegen in `/opt/busteerr/.env` (gitignored), `build.sh` lädt sie per `--env-file`. Das Wiki-Buch „Busteerr“ (wiki.it-en.ch) führt ein Änderungsprotokoll — dort Einträge nachziehen; das Wiki-Kapitel „Quellcode“ ist eingefroren (Stand 2026-10-23) und wird nicht mehr gepflegt.
+
 App lokal: `http://127.0.0.1:5000`, öffentlich: `https://busteerr.it-en.ch` (Cloudflare-Tunnel → npm). Login läuft über Plex-OAuth — API-Routen sind daher nicht ohne Session testbar.
 
 **Etabliertes Verifikationsmuster** (statt Unit-Tests): Templates nach dem Deploy im Container rendern und Assertions auf den HTML-String machen:
