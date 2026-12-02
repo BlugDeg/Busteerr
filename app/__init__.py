@@ -58,7 +58,13 @@ def create_app():
     if not os.path.exists(config_dir):
         os.makedirs(config_dir)
     
-    app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'SuperSichererGeheimSchluessel123456789')
+    # Kein Fallback: ohne SECRET_KEY aus der Umgebung (/opt/busteerr/.env, per --env-file geladen)
+    # darf die App nicht starten, sonst liefe sie mit einem öffentlich bekannten Schlüssel
+    secret_key = os.environ.get('SECRET_KEY')
+    if not secret_key or len(secret_key) < 16:
+        raise RuntimeError('SECRET_KEY fehlt oder ist zu kurz (min. 16 Zeichen). '
+                           'In /opt/busteerr/.env setzen und den Container mit --env-file starten.')
+    app.config['SECRET_KEY'] = secret_key
     
     db_path = f'sqlite:///{os.path.join(config_dir, "busteerr.db")}'
     app.config['SQLALCHEMY_DATABASE_URI'] = db_path
