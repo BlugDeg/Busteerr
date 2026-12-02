@@ -48,6 +48,9 @@
                         {% if g.size_str %}
                         <span class="badge bg-dark border border-secondary text-light"><i class="bi bi-hdd me-1"></i>{{ g.size_str }}</span>
                         {% endif %}
+                        {% if not g.in_library %}
+                        <span class="badge bg-secondary" title="Titel ist nicht (mehr) in Radarr/Sonarr/Seerr – belegt keinen Speicher"><i class="bi bi-trash me-1"></i>nicht in Mediathek</span>
+                        {% endif %}
                     </div>
                     <div class="d-flex flex-wrap gap-1">
                         {% for u in g.users %}

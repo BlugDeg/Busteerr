@@ -325,12 +325,16 @@ def gesehen():
         g = groups.setdefault(key, {
             'media_type': w.media_type,
             'tmdb_id': w.tmdb_id,
-            'title': item['title'] if item else f"TMDB #{w.tmdb_id}",
-            'poster': item['poster'] if item else None,
+            # Nicht mehr in der Mediathek → gespeicherter Titel der Markierung
+            'title': item['title'] if item else (w.title or f"TMDB #{w.tmdb_id}"),
+            'poster': item['poster'] if item else w.poster,
             'year': item.get('year') if item else None,
             'size': (item.get('size') or 0) if item else 0,
+            'in_library': item is not None,
             'users': [],
         })
+        if not item and w.title and g['title'].startswith('TMDB #'):
+            g['title'], g['poster'] = w.title, w.poster
         g['users'].append({'name': u.username, 'date': w.created_at})
 
     grouped = sorted(groups.values(), key=lambda g: len(g['users']), reverse=True)
@@ -370,7 +374,8 @@ def toggle_watched():
         db.session.commit()
         record_event('unwatched', f"{current_user.username} hat «{titel}» wieder als ungesehen markiert", user=current_user.username, data=daten)
         return jsonify({"watched": False})
-    db.session.add(Watched(user_id=current_user.id, media_type=media_type, tmdb_id=tmdb_id))
+    db.session.add(Watched(user_id=current_user.id, media_type=media_type, tmdb_id=tmdb_id,
+                           title=None if titel.startswith('TMDB #') else titel, poster=poster))
     db.session.commit()
     record_event('watched', f"{current_user.username} hat «{titel}» als gesehen markiert", user=current_user.username, data=daten)
     return jsonify({"watched": True})

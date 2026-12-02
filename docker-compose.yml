@@ -10,6 +10,5 @@ services:
     network_mode: host
     volumes:
       - /media/pi/Seagate/busteerr_config:/config
-    environment:
-      - SECRET_KEY=${SECRET_KEY}
-      - TZ=Europe/Zurich
+    env_file:
+      - /opt/busteerr/.env

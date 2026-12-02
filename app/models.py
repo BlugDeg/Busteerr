@@ -46,6 +46,10 @@ class Watched(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
     media_type = db.Column(db.String(10), nullable=False)  # 'movie' oder 'tv'
     tmdb_id = db.Column(db.Integer, nullable=False)
+    # Titel/Poster zum Zeitpunkt der Markierung – bleibt lesbar, auch wenn der Titel
+    # später aus Radarr/Sonarr entfernt wurde (sonst nur noch „TMDB #…“)
+    title = db.Column(db.String(300))
+    poster = db.Column(db.String(500))
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     __table_args__ = (db.UniqueConstraint('user_id', 'media_type', 'tmdb_id', name='uq_watched'),)
 

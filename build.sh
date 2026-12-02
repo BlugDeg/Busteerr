@@ -21,8 +21,7 @@ docker run -d \
   --restart unless-stopped \
   --network host \
   -v /media/pi/Seagate/busteerr_config:/config \
-  -e "SECRET_KEY=${SECRET_KEY}" \
-  -e "TZ=Europe/Zurich" \
+  --env-file /opt/busteerr/.env \
   busteerr:latest
 
 echo "4/4 - Räume alte Images auf..."
