@@ -550,7 +550,7 @@ def _vt_fall_melden(did, rel, grund, medium, verlinkt_id, verlinkt_titel, vermut
     fall.sonarr_series_id = verlinkt_id if medium == 'serie' else None
     fall.radarr_movie_title = verlinkt_titel
     fall.episoden = episoden
-    fall.suggested_tmdb_id = vermutung.get('tmdbId')
+    fall.suggested_tmdb_id = vermutung.get('tmdbId') or vermutung.get('tvdbId')  # bei Serien: TVDB-ID
     fall.suggested_title = vermutung.get('title')
     fall.suggested_year = vermutung.get('year')
     db.session.commit()

@@ -64,10 +64,18 @@
               class="d-flex flex-wrap gap-2 align-items-center mt-3">
             {% if serie and fall.grund != 'episode-unklar' %}
             <input type="hidden" name="aktion" value="" class="aktion-feld">
-            <input type="text" name="series_id" class="form-control form-control-sm" style="max-width: 200px;"
-                   placeholder="Sonarr-Serien-ID" value="{{ fall.sonarr_series_id or '' }}"
-                   title="Zahl aus der Sonarr-Adresse der Serie (…/series/…) – die Serie muss in Sonarr existieren">
-            <button class="btn btn-sm btn-success" onclick="this.form.querySelector('.aktion-feld').value='zuordnen'; return confirm('Download in diese Sonarr-Serie importieren ({{ fall.episoden or 'Folgen laut Dateiname' }})?')">
+            <input type="hidden" name="series_id" value="" class="serie-sonarr-id">
+            <input type="hidden" name="tvdb_id" value="" class="serie-tvdb-id">
+            {% set vorschlaege = ([{"sonarr_id": fall.sonarr_series_id, "tvdb_id": 0, "title": fall.radarr_movie_title, "hinweis": "Hülle"}] if fall.sonarr_series_id and fall.radarr_movie_title else [])
+                               + ([{"sonarr_id": 0, "tvdb_id": fall.suggested_tmdb_id, "title": fall.suggested_title ~ ((" (" ~ fall.suggested_year ~ ")") if fall.suggested_year else ""), "hinweis": "Vermutung"}] if fall.suggested_tmdb_id and fall.suggested_title else []) %}
+            <div class="serien-suche position-relative flex-grow-1" style="min-width: 240px; max-width: 420px;">
+                <input type="text" class="form-control form-control-sm serie-suchfeld" autocomplete="off"
+                       placeholder="Zielserie suchen (Sonarr/TVDB) …"
+                       data-vorschlaege='{{ vorschlaege | tojson }}'>
+                <div class="list-group position-absolute w-100 shadow serie-treffer" style="z-index: 1050; display: none; max-height: 320px; overflow-y: auto;"></div>
+            </div>
+            <button class="btn btn-sm btn-success serie-import-btn" disabled
+                    onclick="this.form.querySelector('.aktion-feld').value='zuordnen'; return confirm('Download in „' + this.dataset.serie + '“ importieren ({{ fall.episoden or 'Folgen laut Dateiname' }})?')">
                 <i class="bi bi-check2-circle me-1"></i>In diese Serie importieren
             </button>
             {% elif not serie and fall.grund != 'mehrteiler' %}
@@ -102,4 +110,72 @@
 </ul>
 {% endif %}
 
+
+<script>
+(function () {
+    // Serien-Suche im Videothekar: tippen → Sonarr-Lookup → Auswahl setzt series_id/tvdb_id.
+    document.querySelectorAll('.serien-suche').forEach(function (box) {
+        var form = box.closest('form');
+        var feld = box.querySelector('.serie-suchfeld');
+        var liste = box.querySelector('.serie-treffer');
+        var hidSonarr = form.querySelector('.serie-sonarr-id');
+        var hidTvdb = form.querySelector('.serie-tvdb-id');
+        var btn = form.querySelector('.serie-import-btn');
+        var vorschlaege = [];
+        try { vorschlaege = JSON.parse(feld.dataset.vorschlaege || '[]'); } catch (e) {}
+        var timer = null, ctrl = null;
+
+        function render(items, hinweisStandard) {
+            liste.innerHTML = '';
+            if (!items.length) {
+                liste.innerHTML = '<div class="list-group-item small text-muted">' + (hinweisStandard || 'Keine Treffer') + '</div>';
+                liste.style.display = 'block';
+                return;
+            }
+            items.forEach(function (t) {
+                var a = document.createElement('button');
+                a.type = 'button';
+                a.className = 'list-group-item list-group-item-action py-2 d-flex align-items-center gap-2 text-start';
+                var titel = t.title + (t.year && !/\(\d{4}\)$/.test(t.title) ? ' (' + t.year + ')' : '');
+                var sub = [];
+                if (t.hinweis) sub.push(t.hinweis);
+                if (t.network) sub.push(t.network);
+                if (t.in_sonarr || (t.sonarr_id && !t.tvdb_id)) sub.push('in Sonarr'); else if (t.tvdb_id) sub.push('wird neu angelegt');
+                a.innerHTML = (t.poster ? '<img src="' + t.poster + '" alt="" style="width:28px;height:42px;object-fit:cover;border-radius:3px;" loading="lazy">' : '<span style="width:28px;display:inline-block"></span>')
+                    + '<span><span class="fw-semibold">' + titel + '</span><br><small class="text-muted">' + sub.join(' · ') + '</small></span>';
+                a.addEventListener('click', function () { waehle(t, titel); });
+                liste.appendChild(a);
+            });
+            liste.style.display = 'block';
+        }
+        function waehle(t, titel) {
+            hidSonarr.value = t.sonarr_id || '';
+            hidTvdb.value = t.sonarr_id ? '' : (t.tvdb_id || '');
+            feld.value = titel;
+            feld.classList.add('is-valid');
+            btn.disabled = false;
+            btn.dataset.serie = titel;
+            liste.style.display = 'none';
+        }
+        function suche(q) {
+            if (ctrl) ctrl.abort();
+            ctrl = new AbortController();
+            fetch('{{ url_for('main.videothekar_serien_suche') }}?q=' + encodeURIComponent(q), { signal: ctrl.signal })
+                .then(function (r) { return r.json(); })
+                .then(function (d) { render(Array.isArray(d) ? d : [], d && d.error ? d.error : null); })
+                .catch(function (e) { if (e.name !== 'AbortError') render([], 'Sonarr antwortet nicht'); });
+        }
+        feld.addEventListener('focus', function () { if (!feld.value && vorschlaege.length) render(vorschlaege); });
+        feld.addEventListener('input', function () {
+            hidSonarr.value = ''; hidTvdb.value = ''; btn.disabled = true; feld.classList.remove('is-valid');
+            clearTimeout(timer);
+            var q = feld.value.trim();
+            if (q.length < 2) { if (vorschlaege.length) render(vorschlaege); else liste.style.display = 'none'; return; }
+            liste.innerHTML = '<div class="list-group-item small text-muted">Suche …</div>'; liste.style.display = 'block';
+            timer = setTimeout(function () { suche(q); }, 350);
+        });
+        document.addEventListener('click', function (e) { if (!box.contains(e.target)) liste.style.display = 'none'; });
+    });
+})();
+</script>
 {% endblock %}

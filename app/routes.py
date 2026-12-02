@@ -693,6 +693,31 @@ def videothekar_scan_jetzt():
     return redirect(url_for('main.videothekar'))
 
 
+@main.route('/videothekar/serien-suche')
+@login_required
+@admin_required
+def videothekar_serien_suche():
+    """Serien-Suche für die Fall-Zuordnung: fragt Sonarr (/series/lookup, TVDB) ab.
+    Treffer mit sonarr_id existieren bereits in Sonarr, die anderen werden beim Zuordnen angelegt."""
+    from .logic import sonarr_api_call
+    q = (request.args.get('q') or '').strip()
+    if len(q) < 2:
+        return jsonify([])
+    settings = {s.key: s.value for s in Setting.query.all()}
+    URL, KEY = settings.get('sonarr_url'), settings.get('sonarr_api_key')
+    if not URL or not KEY:
+        return jsonify({'error': 'Sonarr nicht konfiguriert'}), 503
+    treffer = sonarr_api_call('GET', '/series/lookup', KEY, URL, params={'term': q}) or []
+    out = []
+    for t in treffer[:8]:
+        out.append({'sonarr_id': t.get('id') or 0, 'tvdb_id': t.get('tvdbId'),
+                    'title': t.get('title'), 'year': t.get('year'),
+                    'network': t.get('network'), 'status': t.get('status'),
+                    'poster': t.get('remotePoster'),
+                    'in_sonarr': bool(t.get('id'))})
+    return jsonify(out)
+
+
 @main.route('/videothekar/resolve/<int:fall_id>', methods=['POST'])
 @login_required
 @admin_required
@@ -775,6 +800,32 @@ def videothekar_resolve(fall_id):
     return redirect(url_for('main.videothekar'))
 
 
+def _vt_serie_anlegen(tvdb_id, api_key, url_base, settings):
+    """Legt eine Serie per TVDB-ID in Sonarr an (Rootfolder + Qualitätsprofil wie die vorhandenen Serien,
+    keine automatische Suche, Staffelordner an). Gibt das Sonarr-Serienobjekt zurück oder None."""
+    from .logic import sonarr_api_call
+    lookup = sonarr_api_call('GET', '/series/lookup', api_key, url_base, params={'term': f'tvdb:{tvdb_id}'}) or []
+    ziel = next((t for t in lookup if t.get('tvdbId') == tvdb_id), None)
+    if not ziel:
+        return None
+    roots = sonarr_api_call('GET', '/rootfolder', api_key, url_base) or []
+    if not roots:
+        logging.error("📼 Videothekar: Sonarr hat keinen Rootfolder – Serie kann nicht angelegt werden.")
+        return None
+    profil = int(settings.get('quality_profile_id') or 0)
+    profile = sonarr_api_call('GET', '/qualityprofile', api_key, url_base) or []
+    if not any(p.get('id') == profil for p in profile):
+        profil = profile[0]['id'] if profile else profil
+    ziel.update({'qualityProfileId': profil, 'rootFolderPath': roots[0]['path'],
+                 'monitored': True, 'seasonFolder': True,
+                 'addOptions': {'searchForMissingEpisodes': False, 'searchForCutoffUnmetEpisodes': False}})
+    ziel.pop('id', None)
+    neu = sonarr_api_call('POST', '/series', api_key, url_base, json_data=ziel)
+    if neu and neu.get('id'):
+        logging.info(f"📼 Videothekar: Serie '{neu.get('title')}' ({neu.get('year')}) in Sonarr angelegt (ID {neu['id']}).")
+    return neu
+
+
 def _videothekar_resolve_serie(fall, aktion, settings):
     """Serien-Fall: Zuordnen importiert den Download in eine bestehende Sonarr-Serie, Verwerfen blocklistet."""
     from datetime import datetime
@@ -785,16 +836,32 @@ def _videothekar_resolve_serie(fall, aktion, settings):
         return redirect(url_for('main.videothekar'))
 
     if aktion == 'zuordnen':
-        try:
-            series_id = int(request.form.get('series_id') or fall.sonarr_series_id or 0)
-        except (ValueError, TypeError):
-            series_id = 0
-        if not series_id:
-            flash("Keine Zielserie angegeben (Sonarr-Serien-ID aus der Adresszeile von Sonarr).", "danger")
+        def _int(v):
+            try:
+                return int(v or 0)
+            except (ValueError, TypeError):
+                return 0
+        series_id = _int(request.form.get('series_id'))
+        tvdb_id = _int(request.form.get('tvdb_id'))
+        if not series_id and not tvdb_id:
+            series_id = _int(fall.sonarr_series_id)
+        if not series_id and not tvdb_id:
+            flash("Keine Zielserie gewählt. Bitte über die Suche eine Serie auswählen.", "danger")
             return redirect(url_for('main.videothekar'))
-        series = sonarr_api_call('GET', f"/series/{series_id}", KEY, URL)
-        if not series:
-            flash(f"Serie {series_id} gibt es in Sonarr nicht. Serie zuerst in Sonarr oder Seerr anlegen.", "danger")
+
+        series = None
+        if series_id:
+            series = sonarr_api_call('GET', f"/series/{series_id}", KEY, URL)
+        elif tvdb_id:
+            # Gibt es die Serie schon in Sonarr (per TVDB-ID)? Sonst anlegen.
+            series = next((x for x in (sonarr_api_call('GET', '/series', KEY, URL, params={'tvdbId': tvdb_id}) or [])
+                           if x.get('tvdbId') == tvdb_id), None)
+            if not series:
+                series = _vt_serie_anlegen(tvdb_id, KEY, URL, settings)
+                if series:
+                    flash(f"Serie „{series.get('title')}“ neu in Sonarr angelegt.", "info")
+        if not series or not series.get('id'):
+            flash("Serie konnte in Sonarr nicht gefunden oder angelegt werden.", "danger")
             return redirect(url_for('main.videothekar'))
         files, grund = _vt_sonarr_kandidaten(fall.download_id, KEY, URL)
         if grund == 'keine-datei':
