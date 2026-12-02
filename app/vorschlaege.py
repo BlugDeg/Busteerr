@@ -13,7 +13,9 @@ Ablauf (vorschlaege_fuer_user):
      schaut, bekommt keine vorgeschlagen (und umgekehrt).
      Ausgeschlossen: schon gesehen, schon in der Mediathek (Radarr/Sonarr), als gesehen
      markiert, zu wenig Stimmen.
-  5. Ergebnis ANZAHL Vorschläge, im Speicher je Benutzer CACHE_SEKUNDEN gehalten.
+  5. Aktualität: letzte 10 Jahre volles Gewicht, danach 3 % pro Jahr weniger, vor 1990 halb;
+     höchstens MAX_KLASSIKER Titel von vor KLASSIKER_JAHR.
+  6. Ergebnis ANZAHL Vorschläge, im Speicher je Benutzer CACHE_SEKUNDEN gehalten.
 """
 import logging
 import threading
@@ -26,6 +28,8 @@ VERLAUF_TITEL = 20
 ANZAHL = 8
 CACHE_SEKUNDEN = 6 * 3600
 MIN_STIMMEN = 150
+MAX_KLASSIKER = 1       # höchstens so viele Titel von vor KLASSIKER_JAHR
+KLASSIKER_JAHR = 2000
 _TMDB = "https://api.themoviedb.org/3"
 _POSTER = "https://image.tmdb.org/t/p/w342"
 
@@ -134,7 +138,8 @@ def _berechne(user, settings, bekannt_tmdb, watched_tmdb):
             if (r.get('vote_count') or 0) < MIN_STIMMEN:
                 continue
             rang = 1.0 - pos / 40.0                       # weiter vorne in der TMDB-Liste = besser
-            punkte[k] = punkte.get(k, 0.0) + gewicht * rang + (r.get('vote_average') or 0) / 20.0
+            jahr = _jahr(r)
+            punkte[k] = punkte.get(k, 0.0) + (gewicht * rang + (r.get('vote_average') or 0) / 20.0) * _aktualitaet(jahr)
             e = info.setdefault(k, {
                 'media_type': b['media_type'], 'tmdb_id': r['id'],
                 'title': r.get('title') or r.get('name'),
@@ -151,6 +156,27 @@ def _berechne(user, settings, bekannt_tmdb, watched_tmdb):
     return auswahl, [{'title': b['title'], 'media_type': b['media_type']} for b in basis]
 
 
+def _jahr(r):
+    try:
+        return int((r.get('release_date') or r.get('first_air_date') or '')[:4])
+    except ValueError:
+        return None
+
+
+def _aktualitaet(jahr):
+    """Faktor 1.0 für die letzten 10 Jahre, danach pro Jahr 3 % weniger, vor 1990 nur noch die Hälfte.
+    Unbekanntes Jahr zählt wie 20 Jahre alt."""
+    from datetime import date
+    if not jahr:
+        return 0.7
+    alter = date.today().year - jahr
+    if alter <= 10:
+        return 1.0
+    if jahr < 1990:
+        return 0.5
+    return max(0.5, 1.0 - (alter - 10) * 0.03)
+
+
 def _stamm(titel):
     """Erstes Wort des Titels, kleingeschrieben: 'Terminator 2 - …' und 'Terminator 3 …' → 'terminator'."""
     import re
@@ -162,14 +188,24 @@ def _auswaehlen(punkte, info, basis):
     """Die ANZAHL besten Kandidaten, aber mit Vielfalt:
     - höchstens 1 Titel pro Wortstamm (keine fünf Terminator-Teile),
     - höchstens 2 Titel, die auf denselben Verlaufstitel zurückgehen,
+    - höchstens MAX_KLASSIKER Titel von vor KLASSIKER_JAHR,
     - wenn der Verlauf Filme und Serien enthält, mindestens je 1 davon (sofern Kandidaten da sind)."""
     reihe = [k for k, _ in sorted(punkte.items(), key=lambda kv: kv[1], reverse=True)]
     gewaehlt, staemme, quelle_zaehler = [], set(), {}
+    klassiker = [0]
+
+    def ist_klassiker(e):
+        try:
+            return e['year'] and int(e['year']) < KLASSIKER_JAHR
+        except ValueError:
+            return False
 
     def passt(k):
         e = info[k]
         st = _stamm(e['title'])
         q = e['weil'][0] if e['weil'] else ''
+        if ist_klassiker(e) and klassiker[0] >= MAX_KLASSIKER:
+            return False
         return st not in staemme and quelle_zaehler.get(q, 0) < 2
 
     def nimm(k):
@@ -178,6 +214,8 @@ def _auswaehlen(punkte, info, basis):
         staemme.add(_stamm(e['title']))
         q = e['weil'][0] if e['weil'] else ''
         quelle_zaehler[q] = quelle_zaehler.get(q, 0) + 1
+        if ist_klassiker(e):
+            klassiker[0] += 1
 
     for k in reihe:
         if len(gewaehlt) >= ANZAHL:
